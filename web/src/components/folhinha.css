@@ -1,0 +1,272 @@
+/* A folhinha: papel branco pendurado na parede verde. Cantos retos, tinta chapada. */
+.folhinha {
+  position: relative;
+  background: var(--papel);
+  color: var(--tinta);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.08), 0 22px 40px -18px rgba(5, 30, 18, 0.55);
+}
+
+.folhinha__cabeca {
+  position: relative;
+  padding: 40px 40px 28px;
+}
+.folhinha__furo {
+  position: absolute;
+  top: 14px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--parede);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.folhinha__furo--e { left: calc(28% - 6px); }
+.folhinha__furo--d { left: calc(72% - 6px); }
+
+/* a serrilha de destacar */
+.folhinha__pilha {
+  position: relative;
+  background-image: radial-gradient(circle at 5px 0, transparent 3px, var(--papel) 3.5px);
+  background-size: 14px 6px;
+  background-repeat: repeat-x;
+  padding-top: 6px;
+}
+.folhinha__cabeca + .folhinha__pilha {
+  border-top: 2px dashed var(--linha-forte);
+  background: none;
+  padding-top: 0;
+}
+.folhinha__passada {
+  position: absolute;
+  left: calc(var(--i) * 6px);
+  right: calc(var(--i) * 6px);
+  bottom: calc(var(--i) * -7px);
+  height: 40px;
+  background: var(--passado);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12);
+  z-index: calc(-1 * var(--i));
+}
+
+/* ---------- a folha da semana ---------- */
+.semana-folha {
+  position: relative;
+  background: var(--papel);
+  padding: 22px 40px 28px;
+}
+.semana-folha__topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--linha);
+}
+.semana-folha__planta {
+  font-size: 17px;
+  line-height: 1.3;
+}
+.semana-folha__planta strong { font-weight: 800; }
+.semana-folha__planta span { color: var(--passado-tinta); }
+.semana-folha__datas {
+  margin-left: auto;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--passado-tinta);
+}
+
+.semana-folha__dias {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dia {
+  display: grid;
+  grid-template-rows: auto auto auto 1fr;
+  align-content: start;
+  gap: 6px;
+  padding: 14px 10px 4px;
+  border-left: 1px solid var(--linha);
+  min-width: 0;
+}
+.dia:first-child { border-left: 0; padding-left: 0; }
+.dia__semana {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--passado-tinta);
+}
+.dia__numero {
+  font-stretch: 62%;
+  font-weight: 900;
+  font-size: clamp(28px, 1.8vw + 16px, 44px);
+  line-height: 0.86;
+  letter-spacing: -0.03em;
+}
+.dia--fim .dia__numero,
+.dia--fim .dia__semana { color: var(--tinta); }
+.dia--hoje .dia__numero,
+.dia--hoje .dia__semana { color: var(--domingo); }
+.dia--hoje { position: relative; }
+.dia--hoje::before {
+  content: '';
+  position: absolute;
+  inset: 8px 4px auto;
+  height: 3px;
+  background: var(--domingo);
+}
+.dia:first-child.dia--hoje::before { left: 0; }
+
+.dia__tempo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--passado-tinta);
+}
+.dia__tempo { color: var(--tinta); }
+.dia__tempo--chuva svg,
+.dia__tempo--frio svg { color: var(--chuva); }
+.dia__tempo--calor svg { color: var(--calor); }
+.dia__tempo--sol svg, .dia__tempo--nublado svg { color: var(--passado-tinta); }
+
+.dia__cuidado {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding-top: 8px;
+  border-top: 1px dotted var(--linha-forte);
+  font-size: 14px;
+  line-height: 1.3;
+}
+.dia__cuidado svg { color: var(--parede); }
+.dia--hoje .dia__cuidado svg { color: var(--domingo); }
+.dia__tarefa { font-weight: 700; }
+.dia__nota {
+  color: var(--passado-tinta);
+  font-size: 13px;
+}
+.dia__cuidado--nada .dia__tarefa {
+  font-weight: 500;
+  color: var(--passado-tinta);
+}
+.dia__traco {
+  display: block;
+  width: 22px;
+  height: 22px;
+  background: linear-gradient(var(--linha-forte), var(--linha-forte)) center / 18px 2px no-repeat;
+}
+
+/* estado da planta */
+.saude {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 6px 10px 6px 8px;
+  box-shadow: inset 0 0 0 1px var(--linha-forte);
+}
+.saude--atencao { box-shadow: inset 0 0 0 1.5px var(--domingo); }
+
+/* modo pet: texto, sem cor própria */
+.tox {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 3px 8px;
+  box-shadow: inset 0 0 0 1px var(--linha-forte);
+}
+.tox--incerta { box-shadow: inset 0 0 0 1px var(--linha-forte); border-style: dashed; }
+
+/* marca da planta no painel */
+.plant-mark {
+  display: inline-grid;
+  width: 48px;
+  height: 48px;
+  grid-template-rows: 12px 1fr;
+  background: var(--papel);
+  box-shadow: inset 0 0 0 1px var(--linha-forte);
+}
+.plant-mark__cabeca { background: var(--parede); }
+.plant-mark__letra {
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-stretch: 62%;
+  font-size: 26px;
+}
+
+@media (max-width: 899px) {
+  .folhinha__cabeca { padding: 34px 20px 20px; }
+  .semana-folha { padding: 16px 16px 18px; }
+  .dia { padding: 10px 4px 2px; gap: 4px; }
+  .dia__nota { display: none; }
+  .dia__tarefa { font-size: 12px; }
+  .dia__semana { font-size: 12px; }
+  .dia__tempo { flex-direction: column; align-items: flex-start; font-size: 12px; }
+  .semana-folha__datas { margin-left: 0; width: 100%; }
+}
+@media (max-width: 559px) {
+  .dia__cuidado { padding-top: 6px; }
+  .dia__tarefa { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .dia__traco { width: 18px; height: 18px; background-size: 14px 2px; }
+  .dia__cuidado svg { width: 18px; height: 18px; }
+  .dia__numero { font-size: 28px; }
+  .semana-folha__planta { font-size: 15px; }
+}
+
+@media (max-width: 639px) {
+  .hero .semana-folha__planta span, .hero .semana-folha__topo .saude { display: none; }
+  .hero .semana-folha__topo { padding-bottom: 8px; }
+  .hero .dia__tempo .num { display: none; }
+}
+
+/* ---------- revisão final: numerais grandes, exemplo, tempo ---------- */
+.exemplo {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 4px 6px;
+  vertical-align: 2px;
+  color: var(--tinta);
+  box-shadow: inset 0 0 0 1px var(--linha-forte);
+}
+.exemplo--claro { color: var(--papel); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6); }
+.hero .dia__numero { font-size: clamp(44px, 4.4vw + 20px, 96px); line-height: 0.8; }
+.hero .semana-folha { padding-top: 16px; padding-bottom: 20px; }
+.dia--chuva, .dia--frio { background: #eaf0f8; }
+.dia:first-child.dia--chuva, .dia:first-child.dia--frio { padding-left: 10px; }
+.dia__tempo--calor svg { color: var(--tinta); }
+.hero__marca { display: block; margin-bottom: 14px; }
+.hero .folhinha__pilha { margin-bottom: 14px; }
+
+@media (max-width: 639px) {
+  .hero .semana-folha__planta span:not(.exemplo) { display: none; }
+  .semana-folha__dias { grid-template-columns: 1fr; }
+  .dia {
+    grid-template-columns: 44px 34px 46px 1fr;
+    grid-template-rows: none;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 4px;
+    border-left: 0;
+    border-top: 1px solid var(--linha);
+  }
+  .dia:first-child { border-top: 0; padding-left: 4px; }
+  .dia--hoje::before { inset: 4px auto 4px 0; width: 3px; height: auto; }
+  .hero .dia__numero, .dia__numero { font-size: 30px; line-height: 1; }
+  .dia__semana { order: -1; grid-column: 2; grid-row: 1; }
+  .dia__numero { grid-column: 1; grid-row: 1; }
+  .dia__tempo { flex-direction: row; grid-column: 3; }
+  .hero .dia__tempo .num { display: inline; }
+  .dia__tempo svg { width: 16px; height: 16px; }
+  .dia__cuidado { display: flex; align-items: center; gap: 6px; border-top: 0; padding-top: 0; grid-column: 4; }
+  .dia__tarefa { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; font-size: 13px; }
+  .dia__nota { display: none; }
+}
+@media (max-width: 639px) { .hero .semana-folha__planta .exemplo { display: inline-block; } }

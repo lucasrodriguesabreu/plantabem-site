@@ -1,0 +1,421 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-16T22:07:02+00:00",
+  "title": "Design System: Plantabem",
+  "extensions": {
+    "colorMeta": {
+      "parede": {
+        "role": "primary",
+        "displayName": "Verde Parede",
+        "tonalRamp": [
+          "#081D13",
+          "#0D301F",
+          "#134A30",
+          "#1A5F3E",
+          "#5F8F78",
+          "#98B7A8",
+          "#CDDCD5",
+          "#EDF2F0"
+        ]
+      },
+      "parede-escura": {
+        "role": "primary",
+        "displayName": "Verde Parede Fundo",
+        "tonalRamp": [
+          "#081D13",
+          "#0D301F",
+          "#134A30",
+          "#1A5F3E",
+          "#5F8F78",
+          "#98B7A8",
+          "#CDDCD5",
+          "#EDF2F0"
+        ]
+      },
+      "domingo": {
+        "role": "secondary",
+        "displayName": "Vermelho de Domingo",
+        "tonalRamp": [
+          "#3F0B09",
+          "#6A130F",
+          "#9E1D16",
+          "#D3261D",
+          "#E06761",
+          "#EB9D99",
+          "#F5CFCD",
+          "#FBEEED"
+        ]
+      },
+      "chuva": {
+        "role": "tertiary",
+        "displayName": "Azul de Previsão",
+        "tonalRamp": [
+          "#0D1E35",
+          "#163258",
+          "#214B84",
+          "#2C64B0",
+          "#6B93C8",
+          "#A0B9DB",
+          "#D1DDEE",
+          "#EEF3F9"
+        ]
+      },
+      "chuva-dia": {
+        "role": "tertiary",
+        "displayName": "Dia de Chuva",
+        "tonalRamp": [
+          "#0D1E35",
+          "#163258",
+          "#214B84",
+          "#2C64B0",
+          "#6B93C8",
+          "#A0B9DB",
+          "#D1DDEE",
+          "#EAF0F8"
+        ]
+      },
+      "papel": {
+        "role": "neutral",
+        "displayName": "Papel",
+        "tonalRamp": [
+          "#4B4A45",
+          "#7A7872",
+          "#B3B1AA",
+          "#D9D6CE",
+          "#E7E5DF",
+          "#F4F3EF",
+          "#FAFAF8",
+          "#FFFFFF"
+        ]
+      },
+      "papel-2": {
+        "role": "neutral",
+        "displayName": "Papel Dois",
+        "tonalRamp": [
+          "#4B4A45",
+          "#7A7872",
+          "#B3B1AA",
+          "#D9D6CE",
+          "#E7E5DF",
+          "#F4F3EF",
+          "#FAFAF8",
+          "#FFFFFF"
+        ]
+      },
+      "passado": {
+        "role": "neutral",
+        "displayName": "Cinza-Papel",
+        "tonalRamp": [
+          "#4B4A45",
+          "#7A7872",
+          "#B3B1AA",
+          "#D9D6CE",
+          "#E7E5DF",
+          "#F4F3EF",
+          "#FAFAF8",
+          "#FFFFFF"
+        ]
+      },
+      "passado-fundo": {
+        "role": "neutral",
+        "displayName": "Fundo da Pilha",
+        "tonalRamp": [
+          "#4B4A45",
+          "#7A7872",
+          "#B3B1AA",
+          "#D9D6CE",
+          "#E7E5DF",
+          "#F4F3EF",
+          "#FAFAF8",
+          "#FFFFFF"
+        ]
+      },
+      "tinta": {
+        "role": "neutral",
+        "displayName": "Tinta",
+        "tonalRamp": [
+          "#060606",
+          "#0B0B0B",
+          "#101010",
+          "#151515",
+          "#5B5B5B",
+          "#969696",
+          "#CCCCCC",
+          "#ECECEC"
+        ]
+      },
+      "passado-tinta": {
+        "role": "neutral",
+        "displayName": "Tinta Passada",
+        "tonalRamp": [
+          "#1E1D1B",
+          "#33322F",
+          "#4B4A45",
+          "#6E6D67",
+          "#93918B",
+          "#B7B5AF",
+          "#D9D7D2",
+          "#EFEEEA"
+        ]
+      },
+      "sobre-parede-2": {
+        "role": "neutral",
+        "displayName": "Verde Claro sobre Parede",
+        "tonalRamp": [
+          "#081D13",
+          "#0D301F",
+          "#134A30",
+          "#1A5F3E",
+          "#5F8F78",
+          "#98B7A8",
+          "#CDDCD5",
+          "#E3EFE8"
+        ]
+      },
+      "linha": {
+        "role": "neutral",
+        "displayName": "Fio"
+      },
+      "linha-forte": {
+        "role": "neutral",
+        "displayName": "Fio Forte"
+      }
+    },
+    "typographyMeta": {
+      "numeral": {
+        "displayName": "Numeral",
+        "purpose": "Dia da folhinha principal, preço, numeral de passo. Archivo largura 62%, peso 900, tabular."
+      },
+      "numeral-sm": {
+        "displayName": "Numeral pequeno",
+        "purpose": "Dia na folha da semana e no histórico, contadores do almanaque."
+      },
+      "display": {
+        "displayName": "Display",
+        "purpose": "Título do fechamento."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "h1 da abertura, no cabeçalho da folhinha."
+      },
+      "headline-2": {
+        "displayName": "Headline 2",
+        "purpose": "Títulos de seção."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Planos, notas, perguntas."
+      },
+      "lead": {
+        "displayName": "Lead",
+        "purpose": "Parágrafo de abertura de seção, até 60ch."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Texto corrido, até 62ch."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Dia da semana, datas, notas de dia."
+      }
+    },
+    "shadows": [
+      {
+        "name": "folha-na-parede",
+        "value": "0 22px 40px -18px rgba(5, 30, 18, 0.55)",
+        "purpose": "Folhinha, destacável e folha da semana pendurados na parede."
+      },
+      {
+        "name": "borda-de-papel",
+        "value": "0 2px 0 rgba(0, 0, 0, 0.08)",
+        "purpose": "Espessura do bloco, somada à folhinha principal e ao almanaque."
+      },
+      {
+        "name": "folha-da-pilha",
+        "value": "0 6px 10px -8px rgba(0, 0, 0, 0.5)",
+        "purpose": "Cada folha arrancada empilhada."
+      },
+      {
+        "name": "furo",
+        "value": "inset 0 1px 2px rgba(0, 0, 0, 0.35)",
+        "purpose": "Furos de pendurar."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "purpose": "Transições de estado (hover, menu)."
+      },
+      {
+        "name": "ease-enter",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Entradas: folha que cai na pilha, folha nova que assenta."
+      },
+      {
+        "name": "arrancar",
+        "value": "620ms cubic-bezier(0.55, 0, 0.75, 0.3)",
+        "purpose": "A folha da semana se solta pela serrilha, gira e cai."
+      },
+      {
+        "name": "cair",
+        "value": "520ms ease-enter",
+        "purpose": "A folha arrancada pousa na pilha."
+      },
+      {
+        "name": "assentar",
+        "value": "380ms ease-enter",
+        "purpose": "A semana seguinte assenta no lugar."
+      },
+      {
+        "name": "estado",
+        "value": "140–160ms ease",
+        "purpose": "Hover de botão, campo e opção."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "celular",
+        "value": "639px"
+      },
+      {
+        "name": "menu",
+        "value": "899px"
+      },
+      {
+        "name": "tablet",
+        "value": "1023px"
+      },
+      {
+        "name": "desktop-estreito",
+        "value": "1279px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Botão principal",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "A ação principal sobre papel: parede com texto papel, cantos retos.",
+      "html": "<button class=\"ds-btn-primary\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 20l1.2-4.1A8.2 8.2 0 1 1 8.4 19Z\"/></svg>Mandar foto no WhatsApp</button>",
+      "css": ":host{--parede:#1a5f3e;--parede-escura:#134a30;--papel:#fff;--papel-2:#f4f3ef;--tinta:#151515;--domingo:#d3261d;--passado:#e7e5df;--passado-tinta:#4b4a45;--chuva:#2c64b0;--linha:rgba(21,21,21,.14);--linha-forte:rgba(21,21,21,.32);font-family:'Archivo Variable','Archivo',system-ui,sans-serif}.ds-btn-primary{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 24px;border:0;border-radius:0;background:var(--parede);color:var(--papel);font:700 16px 'Archivo Variable','Archivo',system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.2,.8,.2,1),transform 160ms cubic-bezier(.2,.8,.2,1)}.ds-btn-primary:hover{background:var(--parede-escura)}.ds-btn-primary:active{transform:translateY(1px)}.ds-btn-primary:focus-visible{outline:3px solid var(--chuva);outline-offset:3px}"
+    },
+    {
+      "name": "Botão sobre a parede",
+      "kind": "button",
+      "refersTo": "button-sobre-parede",
+      "description": "A ação principal quando o chão é a parede verde: papel com texto tinta.",
+      "html": "<div class=\"ds-parede\"><button class=\"ds-btn-claro\">Ver os planos</button></div>",
+      "css": ":host{--parede:#1a5f3e;--parede-escura:#134a30;--papel:#fff;--papel-2:#f4f3ef;--tinta:#151515;--domingo:#d3261d;--passado:#e7e5df;--passado-tinta:#4b4a45;--chuva:#2c64b0;--linha:rgba(21,21,21,.14);--linha-forte:rgba(21,21,21,.32);font-family:'Archivo Variable','Archivo',system-ui,sans-serif}.ds-parede{background:var(--parede);padding:24px}.ds-btn-claro{min-height:48px;padding:0 24px;border:0;border-radius:0;background:var(--papel);color:var(--tinta);font:700 16px 'Archivo Variable','Archivo',system-ui,sans-serif;cursor:pointer;transition:background-color 160ms}.ds-btn-claro:hover{background:var(--papel-2)}.ds-btn-claro:focus-visible{outline:3px solid var(--papel);outline-offset:3px}"
+    },
+    {
+      "name": "Botão secundário",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Transparente com fio interno de 1,5px em tinta.",
+      "html": "<button class=\"ds-btn-secondary\">Como funciona</button>",
+      "css": ":host{--parede:#1a5f3e;--parede-escura:#134a30;--papel:#fff;--papel-2:#f4f3ef;--tinta:#151515;--domingo:#d3261d;--passado:#e7e5df;--passado-tinta:#4b4a45;--chuva:#2c64b0;--linha:rgba(21,21,21,.14);--linha-forte:rgba(21,21,21,.32);font-family:'Archivo Variable','Archivo',system-ui,sans-serif}.ds-btn-secondary{min-height:48px;padding:0 24px;border:0;border-radius:0;background:transparent;color:var(--tinta);box-shadow:inset 0 0 0 1.5px var(--tinta);font:700 16px 'Archivo Variable','Archivo',system-ui,sans-serif;cursor:pointer;transition:background-color 160ms}.ds-btn-secondary:hover{background:rgba(21,21,21,.06)}.ds-btn-secondary:focus-visible{outline:3px solid var(--chuva);outline-offset:3px}"
+    },
+    {
+      "name": "Campo",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Campo reto de papel com fio de 2px; foco em tinta com anel azul.",
+      "html": "<label class=\"ds-campo\"><span>Cidade</span><input placeholder=\"Ex.: Belo Horizonte\"></label>",
+      "css": ":host{--parede:#1a5f3e;--parede-escura:#134a30;--papel:#fff;--papel-2:#f4f3ef;--tinta:#151515;--domingo:#d3261d;--passado:#e7e5df;--passado-tinta:#4b4a45;--chuva:#2c64b0;--linha:rgba(21,21,21,.14);--linha-forte:rgba(21,21,21,.32);font-family:'Archivo Variable','Archivo',system-ui,sans-serif}.ds-campo{display:grid;gap:6px;font:700 16px 'Archivo Variable','Archivo',system-ui,sans-serif;color:var(--tinta)}.ds-campo input{font:400 17px 'Archivo Variable','Archivo',system-ui,sans-serif;min-height:52px;padding:12px 14px;border:2px solid var(--linha-forte);border-radius:0;background:var(--papel);color:var(--tinta);transition:border-color 140ms}.ds-campo input:hover{border-color:var(--tinta)}.ds-campo input:focus-visible{outline:3px solid var(--chuva);outline-offset:0;border-color:var(--tinta)}.ds-campo input::placeholder{color:#6b6c66}"
+    },
+    {
+      "name": "Cabeçalho",
+      "kind": "nav",
+      "description": "Cabeçalho fixo de papel com fio na base, links e o botão principal.",
+      "html": "<nav class=\"ds-nav\"><strong class=\"ds-nav-logo\">Plantabem</strong><a href=\"#\">Como funciona</a><a href=\"#\">Planos</a><a href=\"#\">Perguntas</a><a class=\"ds-nav-cta\" href=\"#\">Mandar foto</a></nav>",
+      "css": ":host{--parede:#1a5f3e;--parede-escura:#134a30;--papel:#fff;--papel-2:#f4f3ef;--tinta:#151515;--domingo:#d3261d;--passado:#e7e5df;--passado-tinta:#4b4a45;--chuva:#2c64b0;--linha:rgba(21,21,21,.14);--linha-forte:rgba(21,21,21,.32);font-family:'Archivo Variable','Archivo',system-ui,sans-serif}.ds-nav{display:flex;align-items:center;gap:28px;height:72px;padding:0 24px;background:var(--papel);border-bottom:1px solid var(--linha)}.ds-nav-logo{font:800 22px 'Archivo Variable','Archivo',system-ui,sans-serif;color:var(--parede);letter-spacing:-.02em;margin-right:auto}.ds-nav a{font:600 15px 'Archivo Variable','Archivo',system-ui,sans-serif;color:var(--tinta);text-decoration:none}.ds-nav a:hover{text-decoration:underline;text-underline-offset:4px}.ds-nav a.ds-nav-cta{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;background:var(--parede);color:var(--papel);font-weight:700}.ds-nav a.ds-nav-cta:hover{background:var(--parede-escura);text-decoration:none}.ds-nav a:focus-visible{outline:3px solid var(--chuva);outline-offset:3px}"
+    },
+    {
+      "name": "Selo de estado",
+      "kind": "chip",
+      "description": "Selo reto com fio, ícone e texto em tinta; 'Precisa de atenção' troca o fio por vermelho de domingo.",
+      "html": "<span class=\"ds-saude\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#1A5F3E\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 12a8 8 0 1 0 16 0a8 8 0 1 0 -16 0ZM8.3 12.3l2.6 2.6 4.8-5.3\"/></svg>Bem</span> <span class=\"ds-saude ds-saude--atencao\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#D3261D\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3.8l9 15.7H3ZM12 10v4.2M12 16.9v.1\"/></svg>Precisa de atenção</span>",
+      "css": ":host{--parede:#1a5f3e;--parede-escura:#134a30;--papel:#fff;--papel-2:#f4f3ef;--tinta:#151515;--domingo:#d3261d;--passado:#e7e5df;--passado-tinta:#4b4a45;--chuva:#2c64b0;--linha:rgba(21,21,21,.14);--linha-forte:rgba(21,21,21,.32);font-family:'Archivo Variable','Archivo',system-ui,sans-serif}.ds-saude{display:inline-flex;align-items:center;gap:6px;padding:6px 10px 6px 8px;font:700 14px/1 'Archivo Variable','Archivo',system-ui,sans-serif;color:var(--tinta);background:var(--papel);box-shadow:inset 0 0 0 1px var(--linha-forte)}.ds-saude--atencao{box-shadow:inset 0 0 0 1.5px var(--domingo)}"
+    },
+    {
+      "name": "A folhinha da semana",
+      "kind": "custom",
+      "refersTo": "folha",
+      "description": "Folha de papel pendurada na parede: furos, serrilha, sete dias com numerais condensados, hoje em vermelho, chuva tingida de azul.",
+      "html": "<div class=\"ds-parede\"><div class=\"ds-folha\"><div class=\"ds-cab\"><i class=\"ds-furo\" style=\"left:calc(28% - 5px)\"></i><i class=\"ds-furo\" style=\"left:calc(72% - 5px)\"></i><strong>Costela-de-adão</strong><span>10 a 16 de nov.</span></div><ol class=\"ds-dias\"><li><small>seg</small><b>10</b><em>Regar</em></li><li class=\"ds-hoje\"><small>ter</small><b>11</b><em>Olhar as folhas</em></li><li class=\"ds-chuva\"><small>qua</small><b>12</b><em>Chuva: rega adiada</em></li><li><small>qui</small><b>13</b><span class=\"ds-traco\"></span></li></ol></div></div>",
+      "css": ":host{--parede:#1a5f3e;--parede-escura:#134a30;--papel:#fff;--papel-2:#f4f3ef;--tinta:#151515;--domingo:#d3261d;--passado:#e7e5df;--passado-tinta:#4b4a45;--chuva:#2c64b0;--linha:rgba(21,21,21,.14);--linha-forte:rgba(21,21,21,.32);font-family:'Archivo Variable','Archivo',system-ui,sans-serif}.ds-parede{background:var(--parede);padding:32px}.ds-folha{background:var(--papel);color:var(--tinta);box-shadow:0 2px 0 rgba(0,0,0,.08),0 22px 40px -18px rgba(5,30,18,.55)}.ds-cab{position:relative;display:flex;justify-content:space-between;gap:16px;padding:26px 28px 14px;border-bottom:2px dashed var(--linha-forte);font:15px 'Archivo Variable','Archivo',system-ui,sans-serif}.ds-cab span{font-weight:700}.ds-furo{position:absolute;top:9px;width:10px;height:10px;border-radius:50%;background:var(--parede);box-shadow:inset 0 1px 2px rgba(0,0,0,.35)}.ds-dias{display:grid;grid-template-columns:repeat(4,1fr);list-style:none;margin:0;padding:0 28px 18px}.ds-dias li{position:relative;display:grid;gap:6px;align-content:start;padding:14px 10px 4px;border-left:1px solid var(--linha);font-family:'Archivo Variable','Archivo',system-ui,sans-serif}.ds-dias li:first-child{border-left:0;padding-left:0}.ds-dias small{font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--passado-tinta)}.ds-dias b{font-stretch:62%;font-variation-settings:'wdth' 62;font-weight:900;font-size:44px;line-height:.86;letter-spacing:-.03em}.ds-dias em{font-style:normal;font-size:14px;font-weight:700;padding-top:8px;border-top:1px dotted var(--linha-forte)}.ds-hoje b,.ds-hoje small{color:var(--domingo)}.ds-hoje::before{content:'';position:absolute;inset:8px 4px auto;height:3px;background:var(--domingo)}.ds-chuva{background:#eaf0f8}.ds-traco{display:block;width:22px;height:22px;background:linear-gradient(var(--linha-forte),var(--linha-forte)) center/18px 2px no-repeat}"
+    },
+    {
+      "name": "Plano",
+      "kind": "card",
+      "refersTo": "plano",
+      "description": "Plano sobre a parede: papel reto, numeral de preço condensado, botão principal.",
+      "html": "<div class=\"ds-parede\"><div class=\"ds-plano\"><strong>Vaso</strong><span class=\"ds-lim\">até 5 plantas</span><p class=\"ds-preco\"><span>R$</span><b>19,90</b><span>/mês</span></p><button class=\"ds-btn\">Começar</button></div></div>",
+      "css": ":host{--parede:#1a5f3e;--parede-escura:#134a30;--papel:#fff;--papel-2:#f4f3ef;--tinta:#151515;--domingo:#d3261d;--passado:#e7e5df;--passado-tinta:#4b4a45;--chuva:#2c64b0;--linha:rgba(21,21,21,.14);--linha-forte:rgba(21,21,21,.32);font-family:'Archivo Variable','Archivo',system-ui,sans-serif}.ds-parede{background:var(--parede);padding:32px}.ds-plano{display:grid;gap:8px;max-width:320px;padding:24px 28px;background:var(--papel);color:var(--tinta);font-family:'Archivo Variable','Archivo',system-ui,sans-serif}.ds-plano strong{font-size:26px;font-weight:800;letter-spacing:-.02em}.ds-lim{color:var(--passado-tinta);font-weight:600}.ds-preco{display:flex;align-items:baseline;gap:8px;margin:8px 0 0}.ds-preco span{font-weight:800;font-size:20px}.ds-preco span:last-child{font-weight:600;font-size:16px;color:var(--passado-tinta)}.ds-preco b{font-stretch:62%;font-variation-settings:'wdth' 62;font-weight:900;font-size:72px;line-height:.85;letter-spacing:-.03em}.ds-btn{min-height:48px;margin-top:8px;border:0;border-radius:0;background:var(--parede);color:var(--papel);font:700 16px 'Archivo Variable','Archivo',system-ui,sans-serif;cursor:pointer}.ds-btn:hover{background:var(--parede-escura)}.ds-btn:focus-visible{outline:3px solid var(--chuva);outline-offset:3px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "A Folhinha de Parede",
+    "overview": "A Plantabem é o calendário de farmácia e padaria pendurado na cozinha, refeito para as plantas de cada cliente. Uma parede verde de gráfica é o chão; sobre ela pendem folhas de papel branco com tinta preta, cada uma uma semana, com numerais enormes de dia, o tempo da cidade e a tarefa de cada planta. A folha usada é arrancada pela serrilha e vira histórico em cinza-papel. \"Folhinha\" é calendário e é folha pequena: o símbolo da marca é exatamente isso, um cabeçalho com dois furos, uma serrilha, e no lugar do número do dia uma folha vazada.\n\nO sistema é impresso, não digital: duas ou três tintas chapadas por superfície, cantos retos, fronteiras feitas de serrilha tracejada e furos de pendurar em vez de bordas e cartões. A densidade é de folhinha: informação tabular em sete colunas de dia, divisórias de fio fino, rótulos curtos. O tom é de casa, caloroso e prático, sem ar de aplicativo.\n\nO movimento conta a mesma história. O gesto da marca é arrancar a folha da semana: ela se solta pela serrilha, cai, e a pilha de folhas passadas cresce. Com `prefers-reduced-motion` a troca é direta.",
+    "keyCharacteristics": [
+      "Parede verde como chão dominante (30 a 60% da tela), alternando com seções de papel e de cinza-papel.",
+      "Folhas de papel branco \"penduradas\": furos de pendurar, serrilha tracejada, sombra de parede.",
+      "Numerais de dia em Archivo condensado (largura 62%, peso 900), texto em Archivo normal.",
+      "Vermelho de domingo como único acento ativo: o hoje e o que precisa de atenção.",
+      "Azul de previsão só para chuva e frio; o dia chuvoso ganha uma tinta azul clara.",
+      "Cantos retos em tudo; o único círculo do sistema é o furo."
+    ],
+    "rules": [
+      {
+        "name": "A Regra do Único Hoje",
+        "body": "O vermelho de domingo marca só o hoje e o \"precisa de atenção\". Se há vermelho em mais de um lugar de uma folha sem ser um desses dois, está errado.",
+        "section": "colors"
+      },
+      {
+        "name": "A Regra da Previsão",
+        "body": "O azul só aparece onde há chuva ou frio (ícone e tinta do dia). Calor é desenhado em tinta, sol e nublado em tinta passada.",
+        "section": "colors"
+      },
+      {
+        "name": "A Regra das Tintas Chapadas",
+        "body": "Cada superfície usa duas ou três tintas planas. Sem degradê de cor; gradientes CSS só como ferramenta de desenho (furos, serrilha, traço de dia sem tarefa).",
+        "section": "colors"
+      },
+      {
+        "name": "A Regra do Pet em Texto",
+        "body": "Toxicidade para pets é dita em texto num selo de fio, sem cor própria. \"Em análise\" leva fio tracejado.",
+        "section": "colors"
+      },
+      {
+        "name": "A Regra do Numeral Condensado",
+        "body": "Todo número que é dia, data, passo ou preço é Archivo condensado a 62%, peso 900. Texto nunca é condensado.",
+        "section": "typography"
+      },
+      {
+        "name": "A Regra do Papel Pendurado",
+        "body": "Sombra só existe para papel sobre parede. Se o elemento não é uma folha, não tem sombra.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do usar a parede verde como chão dominante, em cerca de metade das seções (abertura e fechamento incluídos), com texto papel.",
+      "Do escrever todo dia, data, passo e preço em Archivo condensado (largura 62%, peso 900), tabular.",
+      "Do reservar o vermelho de domingo para o hoje e o \"precisa de atenção\", e nada mais.",
+      "Do usar o azul de previsão só em ícones de chuva e frio e na tinta clara do dia chuvoso; o calor fica em tinta.",
+      "Do separar conteúdo com serrilha tracejada, furos e fios finos, em cantos retos.",
+      "Do desenhar o dia sem tarefa com um traço, para a semana ter sempre sete dias.",
+      "Do dizer a toxicidade para pets em texto, num selo de fio, sem cor.",
+      "Do desligar o arrancar e a queda com `prefers-reduced-motion` e trocar a folha diretamente."
+    ],
+    "donts": [
+      "Don't arredondar cantos; o único círculo é o furo.",
+      "Don't usar degradê de cor ou mais de três tintas numa superfície.",
+      "Don't dar sombra a algo que não seja papel sobre a parede.",
+      "Don't usar o vermelho para erro de formulário, decoração ou toxicidade.",
+      "Don't usar o azul para links, estados ou erros; além da previsão, ele só faz o anel de foco.",
+      "Don't condensar texto corrido ou títulos; a largura 62% é dos numerais."
+    ]
+  }
+}

@@ -1,38 +1,42 @@
-# PlantaBem — Site
+# Plantabem
 
-Site institucional em React (Vite) para a PlantaBem, seu jardineiro de bolso.
+O jardineiro de bolso: uma IA própria acompanha as plantas do cliente pelo WhatsApp. O primeiro diagnóstico por foto é grátis; depois, toda semana, o cliente recebe o que fazer com cada planta, de acordo com o clima da cidade, com ficha e histórico de cada uma. Planos Vaso (até 5 plantas, R$ 19,90), Varanda (até 15, R$ 34,90) e Jardim (até 40, R$ 59,90), mensal ou anual. Domínio: plantabem.com.br.
 
-## Como rodar
+## O que tem aqui
 
-Pré-requisito: [Node.js](https://nodejs.org/) instalado (não foi detectado nesta máquina).
+| Pasta | Conteúdo |
+|---|---|
+| `brand/` | Identidade “Folhinha de Parede”: logo (SVG e PNG), avatar do WhatsApp, ícones, manual `Plantabem-Assinatura-de-Marca.pdf`, imagem de compartilhamento, anúncios do diagnóstico grátis (1:1, 4:5, 9:16), brief de fotografia e os scripts que geram tudo. Cores e ícones vêm de `brand/scripts/marca.mjs` |
+| `web/` | Site em React + Vite + TypeScript: página de venda, cadastro com plano/ciclo/dia do aviso, confirmação, termos, privacidade, créditos e painel da equipe (`/painel`) |
+| `api/` | API em Node + Hono + SQLite: cadastro, login da equipe, clientes, plantas, lembretes, atendimentos, métricas e exclusão LGPD. Detalhes em `api/README.md` |
+| `PRODUCT.md`, `DESIGN.md` | Fatos do produto e sistema visual |
+
+## Rodar localmente
+
+Node 22 ou mais novo.
 
 ```bash
-npm install
-npm run dev
+cd api && npm install && cp .env.example .env
+STAFF_EMAIL=voce@exemplo.com STAFF_PASSWORD='uma-senha-forte' npm run create-staff
+npm run dev            # API em http://localhost:8787
 ```
 
-Acesse o endereço mostrado no terminal (normalmente `http://localhost:5173`).
-
-Para gerar a versão de produção:
+Em outro terminal:
 
 ```bash
-npm run build
-npm run preview
+cd web && npm install && npm run dev   # site em http://localhost:5173
 ```
 
-## Antes de publicar, ajuste:
+O Vite encaminha `/api` para a API local. O painel fica em http://localhost:5173/painel.
 
-- [src/data/plans.js](src/data/plans.js) — **os planos e valores são placeholders**. Não foi possível ler o
-  texto do `plantabem.pdf` automaticamente (só o cabeçalho binário do arquivo chegou até a IA).
-  Substitua pelos dados reais.
-- [src/data/contact.js](src/data/contact.js) — troque `WHATSAPP_NUMBER` pelo número oficial da empresa.
-- [src/components/Logo.jsx](src/components/Logo.jsx) — logo recriada em SVG com base na imagem enviada
-  (fundo creme, vaso verde-escuro, texto "Planta" + "bem", broto com destaque). Se preferir usar o
-  arquivo `logo.png` original, coloque-o em `public/logo.png` e troque o `<svg>` do componente por
-  `<img src="/logo.png" alt="PlantaBem" />`.
+## Ainda não ligado
 
-## Estrutura
+- **WhatsApp:** quando houver número, preencha `WHATSAPP_NUMBER` em `api/.env` (só dígitos, com 55 e DDD). O site passa a mostrar o botão "Abrir o WhatsApp". A integração automática entra em `api/src/services/whatsapp.ts`.
+- **Pagamento:** quando houver o link de cobrança recorrente, preencha `PAYMENT_LINK`. A integração com o intermediador entra em `api/src/services/payment.ts`. Até lá, a equipe ativa e renova clientes pelo painel.
+- **Hospedagem e domínio:** não configurados. Para produção, sirva `web/dist` e a API no mesmo domínio (ex.: `/api`), por causa do cookie de sessão.
 
-- `src/components/` — Navbar, Hero, Como Funciona, Funcionalidades, Planos, Contato, Footer, botão
-  flutuante do WhatsApp.
-- `src/data/` — dados editáveis (planos e contato).
+## Regenerar a marca
+
+```bash
+cd brand && npm install && npm run build   # logo, PNGs, manual em PDF, og.png e anúncios (usa o Google Chrome instalado); também atualiza web/src/brand/marca.ts
+```
