@@ -1,0 +1,77 @@
+.pagina {
+  padding: calc(var(--nav) + 48px) 0 96px;
+}
+.pagina-in {
+  max-width: calc(820px + 2 * var(--gutter));
+  display: grid;
+  gap: 24px;
+  justify-items: start;
+}
+.grande {
+  font-size: 20px;
+}
+.pronto-plantas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.pronto-plantas li {
+  display: grid;
+  gap: 6px;
+  width: 104px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.pronto-plantas svg {
+  width: 104px;
+  height: 104px;
+}
+.proximos {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 0;
+  width: 100%;
+  border-top: 2px solid var(--grafite);
+  counter-reset: passo;
+}
+.proximos li {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  column-gap: 16px;
+  row-gap: 10px;
+  padding: 24px 0;
+  border-bottom: 1px solid var(--linha-forte);
+  justify-items: start;
+  counter-increment: passo;
+}
+.proximos li::before {
+  content: counter(passo);
+  grid-row: span 3;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  background: var(--grafite);
+  color: var(--cimento-claro);
+  font-weight: 800;
+}
+.proximos li > * {
+  grid-column: 2;
+}
+.texto-legal h2 {
+  margin-top: 16px;
+}
+.texto-legal p {
+  max-width: 66ch;
+}
+.nao-achei-tile {
+  width: 120px;
+  height: 120px;
+}
+.hero-acao {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}

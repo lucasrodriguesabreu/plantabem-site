@@ -1,0 +1,111 @@
+import { Hono } from 'hono';
+import { all, get } from '../db.ts';
+import { addDays, monthStartISO, todayISO } from '../lib/dates.ts';
+import { CYCLES, PLANS } from '../plans.ts';
+import type { AppEnv, Deps } from '../types.ts';
+
+/** Metas do teste de validação de 45 dias. */
+const GOALS = { payingCustomers: 30, secondMonthRenewalRate: 0.6 };
+
+const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
+
+export function metricsRoutes({ db, config }: Deps) {
+  const app = new Hono<AppEnv>();
+
+  app.get('/', (c) => {
+    const today = todayISO();
+    const weekAgoDate = addDays(today, -7);
+    const weekAgoTs = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const monthStart = monthStartISO();
+
+    const counts = Object.fromEntries(
+      all<{ status: string; n: number }>(db, 'SELECT status, COUNT(*) AS n FROM customers GROUP BY status').map((r) => [
+        r.status,
+        r.n,
+      ]),
+    ) as Record<string, number>;
+    const activePaying = counts.ativo ?? 0;
+
+    // Assinantes ativos por plano e por ciclo (zeros preenchidos).
+    const activeBy = (col: 'plan' | 'cycle', keys: readonly string[]) => {
+      const rows = all<{ k: string; n: number }>(
+        db,
+        `SELECT ${col} AS k, COUNT(*) AS n FROM customers WHERE status = 'ativo' GROUP BY ${col}`,
+      );
+      return Object.fromEntries(keys.map((k) => [k, rows.find((r) => r.k === k)?.n ?? 0]));
+    };
+    const byPlan = activeBy('plan', PLANS);
+    const byCycle = activeBy('cycle', CYCLES);
+
+    const newThisWeek = {
+      signups: get<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM customers WHERE created_at >= ?', weekAgoTs)!.n,
+      activations: get<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM customers WHERE start_date >= ?', weekAgoDate)!.n,
+    };
+
+    // Renovação do 2º mês (só assinantes mensais; o anual já pagou o ano):
+    // entre quem já chegou à data da 1ª renovação (início há 30 dias ou mais),
+    // quantos pagaram o 2º mês (months_paid >= 2).
+    const renewal = get<{ eligible: number; renewed: number }>(
+      db,
+      `SELECT COUNT(*) AS eligible, COALESCE(SUM(months_paid >= 2), 0) AS renewed
+         FROM customers WHERE cycle = 'mensal' AND start_date IS NOT NULL AND start_date <= ?`,
+      addDays(today, -30),
+    )!;
+
+    // Minutos de atendimento no mês corrente.
+    const perCustomer = all<{ customerId: number; name: string; status: string; minutes: number }>(
+      db,
+      `SELECT c.id AS customerId, c.name, c.status, SUM(i.minutes) AS minutes
+         FROM interactions i JOIN customers c ON c.id = i.customer_id
+        WHERE i.date >= ?
+        GROUP BY c.id ORDER BY minutes DESC`,
+      monthStart,
+    );
+    const totalMinutes = perCustomer.reduce((s, r) => s + r.minutes, 0);
+
+    const cancellationReasons = all<{ reason: string; count: number }>(
+      db,
+      `SELECT MIN(TRIM(cancel_reason)) AS reason, COUNT(*) AS count
+         FROM customers WHERE status = 'cancelado' AND cancel_reason IS NOT NULL
+        GROUP BY LOWER(TRIM(cancel_reason)) ORDER BY count DESC, reason LIMIT 20`,
+    ).map((r) => ({ ...r }));
+
+    // Agrupa pelo tema (quando a equipe preenche) ou pelo texto da pergunta.
+    const topQuestions = all<{ question: string; count: number }>(
+      db,
+      `SELECT MIN(TRIM(COALESCE(topic, question))) AS question, COUNT(*) AS count
+         FROM interactions
+        GROUP BY LOWER(TRIM(COALESCE(topic, question))) ORDER BY count DESC, question LIMIT 10`,
+    ).map((r) => ({ ...r }));
+
+    return c.json({
+      generatedAt: new Date().toISOString(),
+      goals: GOALS,
+      customers: {
+        activePaying,
+        awaitingPayment: counts.aguardando_pagamento ?? 0,
+        cancelled: counts.cancelado ?? 0,
+        byPlan,
+        byCycle,
+      },
+      newThisWeek,
+      secondMonthRenewal: {
+        eligible: renewal.eligible,
+        renewed: renewal.renewed,
+        rate: renewal.eligible ? round(renewal.renewed / renewal.eligible, 3) : null,
+      },
+      minutesThisMonth: {
+        month: monthStart.slice(0, 7),
+        totalMinutes,
+        limitPerCustomer: config.minutesLimit,
+        avgPerActiveCustomer: activePaying ? round(totalMinutes / activePaying) : null,
+        avgPerCustomerServed: perCustomer.length ? round(totalMinutes / perCustomer.length) : null,
+        customersOverLimit: perCustomer.filter((r) => r.minutes > config.minutesLimit).map((r) => ({ ...r })),
+      },
+      cancellationReasons,
+      topQuestions,
+    });
+  });
+
+  return app;
+}

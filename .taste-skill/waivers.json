@@ -1,0 +1,6 @@
+[
+  { "check": "container-edges", "target": "div#root", "reason": "React mount point: the page is a React app (brief: site em React); header.nav, main and footer.closing are its only children" },
+  { "check": "container-edges", "target": "h1#hero-h", "reason": "approved direction contract: the h1 is printed inside the folhinha header, whose paper edge sits on the wrap's left line" },
+  { "check": "edge-left", "target": "section.hero.chao--parede h1", "reason": "approved direction contract: the h1 is printed inside the folhinha header, whose paper edge sits on the wrap's left line" },
+  { "check": "copy-headings", "target": "h2#passos-h", "reason": "Portuguese page: every heading names its thing in Portuguese (foto, aviso, semana, ficha, IA, planos, perguntas); the noun check reads English" }
+]

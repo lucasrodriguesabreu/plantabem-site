@@ -1,0 +1,124 @@
+{
+  "title": "Escolha o mundo visual da Plantabem v2",
+  "question": "O sorteio escolheu Feira da Semana. Fique com ela, escolha outra ou sorteie de novo. (Sem geração de imagem neste ambiente: os cartões mostram paleta e descrição; o build será guiado por código.)",
+  "options": [
+    {
+      "id": "assigned",
+      "kind": "assigned",
+      "label": "Feira da Semana",
+      "kicker": "O SORTEIO",
+      "lineage": "A feira livre de bairro e os letreiros pintados à mão pelos abridores de letras: placas de preço em tábua e papelão, lona de barraca, caixote de madeira, a mesma feira no mesmo dia da semana, toda semana",
+      "thesis": "Cuidar de planta é como a feira: tem dia certo, volta toda semana e quem vende lembra de você. A semana de cuidados é uma fileira de barracas; cada planta tem sua placa pintada com o que fazer.",
+      "palette": ["#1E7B4F", "#F2C230", "#D7412B", "#2B5DA8", "#F7F4EC", "#1A1A18"],
+      "materials": ["letreiro pintado à mão", "lona de barraca", "tábua e papelão pintados", "caixote de madeira"],
+      "viewport": "Uma fileira de sete barracas sob lona verde, de segunda a domingo; na barraca de hoje, a placa pintada da planta de exemplo (\"Costela-de-adão: regar quinta, chuva sábado\"). A oferta é a placa grande do topo, pintada à mão; o botão \"Mandar foto no WhatsApp\" é a placa de \"grátis\" pendurada na primeira barraca.",
+      "risk": "Se a pintura for tímida, vira festa junina ou feira genérica; se for exagerada, parece barato para um serviço de IA que pede confiança.",
+      "raised": [
+        {"from": "signals-instruments-seven-segment-alarm-clock", "raise": "Sete posições fixas sempre desenhadas: dia sem cuidado aparece como barraca vazia, nunca some. A ausência é desenhada com o mesmo cuidado que a tarefa."},
+        {"from": "posters-covers-sleeves-saul-bass-title", "raise": "Uma ideia por seção, cada seção com um só campo de cor chapado (lona verde, placa amarela, tábua azul), trocando de cor a cada ato da página."},
+        {"from": "dream-surreal-impossible-worlds-sleeping-city-fold", "raise": "O clima da cidade tinge a semana: dia de chuva, dia de calor e dia de frio têm cor e sinal próprios, e a placa da planta muda por causa deles."},
+        {"from": "cinema-cinematography-editing-multiplane-cel-dawn", "raise": "Um só acento ativo, reservado ao \"hoje\": tudo o mais fica na paleta da feira, e só a barraca do dia acende."}
+      ]
+    },
+    {
+      "id": "model-pick",
+      "kind": "pick",
+      "label": "Folhinha de Parede",
+      "kicker": "ESCOLHA DO IMPECCABLE",
+      "lineage": "O calendário de parede de farmácia e padaria, com a semana em linhas, domingos em vermelho, fases da lua e o almanaque de plantio",
+      "thesis": "Cada cliente ganha a folhinha das suas plantas: a semana impressa com o que fazer em cada dia, a lua e o tempo da cidade, e as folhas arrancadas viram o histórico.",
+      "palette": ["#FFFFFF", "#141414", "#D9261C", "#2F6B3A", "#E8E3D3"],
+      "materials": ["papel de folhinha", "numerais grandes", "fase da lua", "furo e serrilha de arrancar"],
+      "viewport": "Uma folhinha grande ocupa a dobra: no topo, o cabeçalho da Plantabem no lugar do anúncio da farmácia; embaixo, a semana com os cuidados da planta de exemplo; ao lado, o botão de foto grátis como um destacável.",
+      "risk": "É a leitura mais óbvia de \"semana\" e \"calendário\": muitas marcas de agenda e bem-estar já vivem perto disso."
+    },
+    {
+      "id": "challenger-minihompy",
+      "kind": "challenger",
+      "catalogId": "cyworld-minihompy-room",
+      "label": "Apartamento em Miniatura",
+      "verdict": "competitive",
+      "lineage": "Quarto isométrico decorável, onde a identidade é o cômodo que você mobília",
+      "thesis": "O painel é o seu apartamento em miniatura: cada planta fica no lugar real dela (janela, varanda, canto escuro), com a luz que recebe, e o diário ao lado guarda o histórico.",
+      "palette": ["#F3E6F0", "#CFE6DD", "#2E3A59", "#F6B35B", "#FFFFFF"],
+      "materials": ["cômodo isométrico", "móveis como adesivos", "diário ao lado", "pequenos contadores"],
+      "viewport": "Uma sala isométrica em tons claros com três vasos, a janela marcando a luz; ao lado, a ficha da planta escolhida e a semana; o botão de foto grátis numa plaquinha da porta.",
+      "case": "Fala muito bem com quem mora em apartamento e explica luz e lugar de cada planta (clareza do produto), mas o público brasileiro reconhece mais jogo do que serviço de confiança.",
+      "risk": "Pode parecer joguinho e prometer um app de decorar que o produto não tem."
+    },
+    {
+      "id": "challenger-teletext",
+      "kind": "challenger",
+      "catalogId": "digital-design-canon-teletext-weather-mosaic",
+      "label": "Página do Tempo",
+      "verdict": "competitive",
+      "lineage": "Página de informação da TV feita de blocos: mapa do tempo em mosaico, números de página",
+      "thesis": "A semana das plantas como uma página de previsão do tempo: sol, chuva e calor em blocos, e o que fazer com cada planta numa grade fixa.",
+      "palette": ["#000000", "#FFFF00", "#00C0C0", "#00C000", "#FF4040", "#FFFFFF"],
+      "materials": ["mosaico de blocos", "grade de caracteres", "número de página"],
+      "viewport": "Fundo preto, título em altura dupla, a semana em sete colunas com ícones de tempo em blocos e a tarefa de cada planta.",
+      "case": "Deixa clima e semana muito claros (clareza do produto), mas o teletexto não faz parte da memória do público brasileiro.",
+      "risk": "Retrô e frio para iniciantes que querem acolhimento."
+    },
+    {
+      "id": "challenger-segment",
+      "kind": "challenger",
+      "catalogId": "signals-instruments-seven-segment-alarm-clock",
+      "label": "Relógio de Sete Segmentos",
+      "verdict": "declined",
+      "lineage": "Despertador, totem de posto e placar em dígitos de sete segmentos",
+      "palette": ["#0B0B0B", "#FF2A1F", "#3A0F0C"],
+      "materials": ["segmento aceso", "célula apagada"],
+      "case": "Frio e de alarme: transforma cuidado em cobrança e não fala com quem tem medo de matar a planta.",
+      "kept": "Posições fixas sempre desenhadas: o dia vazio aparece como barraca vazia."
+    },
+    {
+      "id": "challenger-bass",
+      "kind": "challenger",
+      "catalogId": "posters-covers-sleeves-saul-bass-title",
+      "label": "Abertura em Papel Recortado",
+      "verdict": "declined",
+      "lineage": "Sequências de título com recortes chapados sobre um campo de cor",
+      "palette": ["#D9561E", "#111111", "#F2EDE3"],
+      "materials": ["papel recortado", "linha tremida"],
+      "case": "Cinematográfico demais para uma oferta de WhatsApp; esconde preço e ação.",
+      "kept": "Uma ideia por seção, um só campo de cor por seção."
+    },
+    {
+      "id": "challenger-city",
+      "kind": "challenger",
+      "catalogId": "dream-surreal-impossible-worlds-sleeping-city-fold",
+      "label": "Cidade Dobrada",
+      "verdict": "declined",
+      "lineage": "Uma cidade que dorme dobrada como colcha, cada bairro sonhando um clima",
+      "palette": ["#1B2340", "#E9C46A", "#F1EFE7"],
+      "materials": ["colcha", "estrela bordada"],
+      "case": "Onírico demais: confunde em vez de orientar.",
+      "kept": "O clima da cidade tinge a semana."
+    },
+    {
+      "id": "challenger-multiplane",
+      "kind": "challenger",
+      "catalogId": "cinema-cinematography-editing-multiplane-cel-dawn",
+      "label": "Floresta em Camadas",
+      "verdict": "declined",
+      "lineage": "Animação em planos pintados, a câmera atravessando a névoa da floresta",
+      "palette": ["#2F4A35", "#8FA3A8", "#3B2A1E", "#E9A23B"],
+      "materials": ["guache", "névoa"],
+      "case": "Floresta e chalé não são o apartamento do público; bonito, mas longe da oferta.",
+      "kept": "Um só acento ativo, reservado ao hoje."
+    }
+  ],
+  "reroll": {"registers": ["safer", "bolder"]},
+  "canon": true,
+  "canonCard": {
+    "kind": "canon",
+    "label": "O padrão da categoria",
+    "thesis": "O que apps de planta fazem: verde-folha, branco, ilustração plana, celular com a conversa do WhatsApp e três cartões de benefício.",
+    "palette": ["#FFFFFF", "#1B4332", "#52B788", "#F1F7F3"],
+    "materials": ["grade limpa", "ilustração plana", "mockup de celular"],
+    "viewport": "Título à esquerda, celular com conversa à direita, três cartões abaixo.",
+    "risk": "Igual a todos os concorrentes, por definição."
+  },
+  "steer": true
+}
