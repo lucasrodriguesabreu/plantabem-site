@@ -9,13 +9,18 @@ import { loadConfig } from '../src/config.ts';
 import { MIGRATIONS, openDb, run, type DB } from '../src/db.ts';
 import { addDays, todayISO } from '../src/lib/dates.ts';
 import { hashPassword } from '../src/lib/password.ts';
+import { NoopAssistant } from '../src/services/assistant.ts';
+import { DisabledGoogleAuth } from '../src/services/google.ts';
+import { NoopWhatsAppService } from '../src/services/whatsapp.ts';
 
 const ORIGIN = 'http://localhost:5173';
 const STAFF = { email: 'equipe@teste.local', password: 'senha-de-teste-123' };
 
 const silentServices = {
-  whatsapp: { sendText: async () => {} },
+  whatsapp: new NoopWhatsAppService({ quiet: true }),
   payment: { createCheckout: async () => ({ url: 'https://pagamento.exemplo/teste' }) },
+  assistant: new NoopAssistant(),
+  google: new DisabledGoogleAuth(),
 };
 
 function setup(limits?: { signup?: number; login?: number }) {
@@ -95,14 +100,14 @@ describe('rotas públicas', () => {
 
   test('GET /api/config devolve link de pagamento e WhatsApp', async () => {
     const { json } = await req(app, 'GET', '/api/config');
-    assert.deepEqual(json, { paymentLink: 'https://pagamento.exemplo/teste', whatsappNumber: '11999990000' });
+    assert.deepEqual(json, { paymentLink: 'https://pagamento.exemplo/teste', whatsappNumber: '11999990000', googleClientId: '' });
   });
 
   test('GET /api/config devolve vazios sem variáveis de ambiente', async () => {
     const config = { ...loadConfig({}), dbPath: ':memory:' };
     const bare = createApp({ db: openDb(':memory:'), config, services: silentServices });
     const { json } = await req(bare, 'GET', '/api/config');
-    assert.deepEqual(json, { paymentLink: '', whatsappNumber: '' });
+    assert.deepEqual(json, { paymentLink: '', whatsappNumber: '', googleClientId: '' });
   });
 
   test('signup válido grava cliente, pets e plantas', async () => {
@@ -528,7 +533,8 @@ describe('painel da equipe', () => {
     assert.deepEqual(json.cancellationReasons, [{ reason: 'Achou caro', count: 1 }]);
     assert.equal(json.topQuestions[0].count, 2);
     assert.match(json.topQuestions[0].question, /toxicidade/i);
-    assert.deepEqual(json.goals, { payingCustomers: 30, secondMonthRenewalRate: 0.6 });
+    assert.deepEqual(json.goals, { payingCustomers: 30, secondMonthRenewalRate: 0.6, aiCostMaxShareOfPlan: 0.2 });
+    assert.equal(json.aiCostThisMonth.requests, 0);
   });
 
   test('exclusão LGPD apaga todos os dados do cliente', async () => {

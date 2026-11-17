@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon, LIGHT_LABEL, PlantMark } from '../brand/Brand';
 import { api, ApiError, type Environment, type Light, type PetSpecies } from '../lib/api';
 import { PLANS, WEEKDAYS, perMonth, planById, reais, type Cycle, type PlanId, type Weekday } from '../lib/plans';
+import { GoogleSignup } from '../components/GoogleSignup';
+import { WhatsAppAlternativa } from '../components/WhatsAppAlternativa';
 import './signup.css';
 
 interface PetDraft {
@@ -26,10 +28,12 @@ interface Draft {
   city: string;
   pets: PetDraft[];
   plants: PlantDraft[];
+  /** Conta Google ligada: o e-mail vem dela, já confirmado. */
+  google: { email: string; ticket: string } | null;
 }
 
 const EMPTY_PLANT: PlantDraft = { nickname: '', light: '', potType: '', environment: '', notes: '' };
-const EMPTY: Draft = { plan: 'vaso', cycle: 'mensal', noticeDay: 'dom', name: '', whatsapp: '', email: '', city: '', pets: [], plants: [{ ...EMPTY_PLANT }] };
+const EMPTY: Draft = { plan: 'vaso', cycle: 'mensal', noticeDay: 'dom', name: '', whatsapp: '', email: '', city: '', pets: [], plants: [{ ...EMPTY_PLANT }], google: null };
 const STEPS = ['Plano', 'Você', 'Plantas', 'Pets', 'Confirmar'] as const;
 const LIGHT_ICON = { sol_direto: 'sol', meia_sombra: 'nublado', sombra: 'olhar' } as const;
 const POTS = ['Plástico', 'Barro', 'Cerâmica esmaltada', 'Cimento', 'Autoirrigável', 'Cachepô sem furo', 'Outro'];
@@ -180,7 +184,8 @@ export function Signup() {
         json: {
           name: draft.name,
           whatsapp: draft.whatsapp,
-          email: draft.email || null,
+          email: draft.google?.email ?? (draft.email || null),
+          googleTicket: draft.google?.ticket ?? null,
           city: draft.city,
           lgpdConsent: true,
           pets: draft.pets.filter((p) => p.name.trim()),
@@ -198,6 +203,7 @@ export function Signup() {
       navigate('/cadastro/pronto', { state: { name: draft.name.split(' ')[0], paymentLink: res.paymentLink, plants: draft.plants, plan: draft.plan, cycle: draft.cycle, noticeDay: draft.noticeDay } });
     } catch (ex) {
       const a = ex as ApiError;
+      if (a.code === 'google_expirado' || a.code === 'google_ja_cadastrado') set('google', null);
       setServerError(a.details?.length ? `${a.message} ${a.details.map((d) => d.message).join(' ')}` : a.message);
     } finally {
       setSending(false);
@@ -232,6 +238,7 @@ export function Signup() {
               Escolha o plano pelo número de plantas
             </h1>
             <p className="medida">Todos os planos têm os mesmos recursos. Se depois precisar de mais plantas, é só subir de faixa.</p>
+            <WhatsAppAlternativa />
             <fieldset className="campo">
               <legend className="rotulo">Plano</legend>
               <div className="planos-opcoes">
@@ -281,6 +288,25 @@ export function Signup() {
               Seus dados
             </h1>
             <p className="medida">A IA responde no WhatsApp que você informar aqui. A cidade serve para a previsão do tempo.</p>
+            {draft.google ? (
+              <p className="google-ligado" role="status">
+                <GoogleG />
+                <span>
+                  Conectado com o Google: <strong>{draft.google.email}</strong>
+                </span>
+                <button type="button" className="link-btn" onClick={() => set('google', null)}>
+                  Usar outro e-mail
+                </button>
+              </p>
+            ) : (
+              <GoogleSignup
+                onLinked={(g) => {
+                  setDraft((d) => ({ ...d, name: d.name.trim() ? d.name : (g.name ?? ''), email: g.email, google: { email: g.email, ticket: g.ticket } }));
+                  setErrors({});
+                  document.getElementById('whatsapp')?.focus();
+                }}
+              />
+            )}
             <div className="grade-campos">
               <Field id="name" label="Seu nome" error={err('name')}>
                 <input id="name" autoComplete="name" value={draft.name} onChange={(e) => set('name', e.target.value)} {...aria('name')} />
@@ -288,9 +314,15 @@ export function Signup() {
               <Field id="whatsapp" label="WhatsApp com DDD" error={err('whatsapp')}>
                 <input id="whatsapp" inputMode="tel" autoComplete="tel-national" value={draft.whatsapp} onChange={(e) => set('whatsapp', maskWhatsapp(e.target.value))} {...aria('whatsapp')} />
               </Field>
-              <Field id="email" label="E-mail (opcional)" error={err('email')} hint="Só para recibos. Nada de propaganda.">
-                <input id="email" type="email" autoComplete="email" value={draft.email} onChange={(e) => set('email', e.target.value)} {...aria('email', true)} />
-              </Field>
+              {draft.google ? (
+                <Field id="email" label="E-mail" hint="Confirmado pelo Google. Só para recibos, nada de propaganda.">
+                  <input id="email" type="email" value={draft.google.email} readOnly aria-describedby="email-dica" />
+                </Field>
+              ) : (
+                <Field id="email" label="E-mail (opcional)" error={err('email')} hint="Só para recibos. Nada de propaganda.">
+                  <input id="email" type="email" autoComplete="email" value={draft.email} onChange={(e) => set('email', e.target.value)} {...aria('email', true)} />
+                </Field>
+              )}
               <Field id="city" label="Cidade" error={err('city')} hint="A semana de cuidados usa a previsão do tempo dela.">
                 <input id="city" autoComplete="address-level2" value={draft.city} onChange={(e) => set('city', e.target.value)} {...aria('city', true)} />
               </Field>
@@ -449,7 +481,8 @@ export function Signup() {
                 <h2 className="t3">Você</h2>
                 <p>
                   {draft.name} · {draft.whatsapp} · {draft.city}
-                  {draft.email && ` · ${draft.email}`}
+                  {(draft.google?.email ?? draft.email) && ` · ${draft.google?.email ?? draft.email}`}
+                  {draft.google && ' (Google)'}
                 </p>
                 <button type="button" className="link-btn" onClick={() => setStep(1)}>
                   Editar
@@ -527,5 +560,17 @@ export function Signup() {
         )}
       </div>
     </div>
+  );
+}
+
+/** "G" do Google em cores oficiais, só para indicar a conta ligada. */
+function GoogleG() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
   );
 }

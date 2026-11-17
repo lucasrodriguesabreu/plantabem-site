@@ -46,6 +46,8 @@ export type ReminderType = 'rega' | 'adubacao' | 'revisao';
 export interface Config {
   paymentLink: string;
   whatsappNumber: string;
+  /** Client id do Google; vazio = sem botão "Continuar com o Google". */
+  googleClientId?: string;
 }
 export interface Customer {
   id: number;
@@ -60,6 +62,8 @@ export interface Customer {
   cancelReason: string | null;
   createdAt: string;
   lgpdConsentAt: string | null;
+  source?: 'site' | 'whatsapp';
+  googleLinked?: boolean;
 }
 export interface CustomerRow extends Customer {
   plantCount: number;
@@ -79,6 +83,23 @@ export interface Reminder {
   frequencyDays: number | null;
   doneAt: string | null;
 }
+export type Health = 'bem' | 'atencao' | 'analise';
+export interface PlantRecord {
+  id: number;
+  plantId: number;
+  kind: 'cadastro' | 'foto' | 'diagnostico' | 'feito' | 'orientacao';
+  title: string;
+  text: string | null;
+  health: Health | null;
+  photoUrl: string | null;
+  source: 'ia' | 'equipe' | 'cliente';
+  createdAt: string;
+}
+export interface PlantPhoto {
+  id: number;
+  url: string;
+  createdAt: string;
+}
 export interface Plant {
   id: number;
   customerId: number;
@@ -89,7 +110,11 @@ export interface Plant {
   environment: Environment;
   toxicity: Toxicity;
   notes: string | null;
+  health: Health | null;
+  location: string | null;
   reminders: Reminder[];
+  records: PlantRecord[];
+  photos: PlantPhoto[];
 }
 export interface Interaction {
   id: number;
@@ -106,7 +131,44 @@ export interface CustomerDetail {
   plants: Plant[];
   interactions: Interaction[];
   minutesThisMonth: number;
+  contacts: { id: number; phone: string; stage: string; needsHuman: boolean; handoffReason: string | null }[];
 }
+
+// ---------- WhatsApp ----------
+export interface WaContact {
+  id: number;
+  phone: string;
+  profileName: string | null;
+  customerId: number | null;
+  customerName?: string | null;
+  stage: 'novo' | 'teste' | 'cadastro' | 'cliente';
+  consentAt: string | null;
+  lastInboundAt: string | null;
+  needsHuman: boolean;
+  handoffReason: string | null;
+  windowOpen: boolean;
+  lastMessage?: string | null;
+}
+export interface WaMessage {
+  id: number;
+  direction: 'in' | 'out';
+  author: 'cliente' | 'ia' | 'equipe';
+  type: 'text' | 'image' | 'interactive' | 'template' | 'outro';
+  body: string | null;
+  status: 'recebida' | 'enviada' | 'entregue' | 'lida' | 'falhou';
+  mediaUrl: string | null;
+  staffName: string | null;
+  createdAt: string;
+}
+export const STAGE_LABEL: Record<WaContact['stage'], string> = {
+  novo: 'Novo',
+  teste: 'Fez o teste grátis',
+  cadastro: 'Cadastrado',
+  cliente: 'Cliente',
+};
+export const HEALTH_LABEL: Record<Health, string> = { bem: 'Bem', atencao: 'Atenção', analise: 'Em análise' };
+/** URL de foto servida pela API (rotas da equipe). */
+export const mediaSrc = (url: string) => `${BASE}${url}`;
 export interface WeekReminder extends Reminder {
   overdue: boolean;
   plantNickname: string;
@@ -125,6 +187,14 @@ export interface Metrics {
     avgPerActiveCustomer: number | null;
     avgPerCustomerServed: number | null;
     customersOverLimit: { customerId: number; name: string; status: Status; minutes: number }[];
+  };
+  aiCostThisMonth: {
+    month: string;
+    requests: number;
+    costUsd: number;
+    costBrl: number;
+    avgPerActiveCustomerBrl: number | null;
+    targetMaxPerCustomerBrl: number;
   };
   cancellationReasons: { reason: string; count: number }[];
   topQuestions: { question: string; count: number }[];

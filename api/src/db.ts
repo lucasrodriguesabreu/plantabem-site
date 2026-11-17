@@ -109,6 +109,91 @@ export const MIGRATIONS: string[] = [
     CHECK (notice_day IN ('seg', 'ter', 'qua', 'qui', 'sex', 'sab', 'dom'));
   CREATE INDEX idx_customers_plan ON customers(plan);
   `,
+  // v3: canal de WhatsApp (Cloud API da Meta) com a IA, ficha da planta e custo da IA.
+  // O banco é a memória da IA: a Meta não devolve o histórico das conversas.
+  `
+  CREATE TABLE wa_contacts (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone              TEXT    NOT NULL UNIQUE,            -- wa_id da Meta, só dígitos, com DDI
+    profile_name       TEXT,
+    customer_id        INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+    stage              TEXT    NOT NULL DEFAULT 'novo'
+                       CHECK (stage IN ('novo', 'teste', 'cadastro', 'cliente')),
+    free_diagnosis_at  TEXT,
+    consent_at         TEXT,
+    last_inbound_at    TEXT,                               -- janela de 24 h da Meta
+    needs_human        INTEGER NOT NULL DEFAULT 0 CHECK (needs_human IN (0, 1)),
+    handoff_reason     TEXT,
+    paused_notices     INTEGER NOT NULL DEFAULT 0 CHECK (paused_notices IN (0, 1)),
+    created_at         TEXT    NOT NULL
+  );
+  CREATE INDEX idx_wa_contacts_customer ON wa_contacts(customer_id);
+  CREATE INDEX idx_wa_contacts_needs_human ON wa_contacts(needs_human);
+
+  CREATE TABLE wa_messages (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    contact_id     INTEGER NOT NULL REFERENCES wa_contacts(id) ON DELETE CASCADE,
+    wa_message_id  TEXT    UNIQUE,                          -- idempotência do webhook
+    direction      TEXT    NOT NULL CHECK (direction IN ('in', 'out')),
+    author         TEXT    NOT NULL CHECK (author IN ('cliente', 'ia', 'equipe')),
+    type           TEXT    NOT NULL CHECK (type IN ('text', 'image', 'interactive', 'template', 'outro')),
+    body           TEXT,
+    payload        TEXT,                                    -- id do botão tocado
+    media_id       TEXT,                                    -- id da mídia na Meta (entrada)
+    media_path     TEXT,                                    -- relativo ao diretório de mídia
+    status         TEXT    NOT NULL CHECK (status IN ('recebida', 'enviada', 'entregue', 'lida', 'falhou')),
+    processed_at   TEXT,                                    -- entrada já tratada pela fila
+    staff_user_id  INTEGER REFERENCES staff_users(id) ON DELETE SET NULL,
+    created_at     TEXT    NOT NULL
+  );
+  CREATE INDEX idx_wa_messages_contact ON wa_messages(contact_id, id);
+  CREATE INDEX idx_wa_messages_pending ON wa_messages(processed_at) WHERE direction = 'in';
+
+  CREATE TABLE plant_photos (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    plant_id       INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
+    media_path     TEXT    NOT NULL,
+    wa_message_id  TEXT,
+    created_at     TEXT    NOT NULL
+  );
+  CREATE INDEX idx_plant_photos_plant ON plant_photos(plant_id);
+
+  CREATE TABLE plant_records (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    plant_id    INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
+    kind        TEXT    NOT NULL CHECK (kind IN ('cadastro', 'foto', 'diagnostico', 'feito', 'orientacao')),
+    title       TEXT    NOT NULL,
+    text        TEXT,
+    health      TEXT    CHECK (health IS NULL OR health IN ('bem', 'atencao', 'analise')),
+    photo_id    INTEGER REFERENCES plant_photos(id) ON DELETE SET NULL,
+    source      TEXT    NOT NULL CHECK (source IN ('ia', 'equipe', 'cliente')),
+    created_at  TEXT    NOT NULL
+  );
+  CREATE INDEX idx_plant_records_plant ON plant_records(plant_id, id);
+
+  -- Sem dados pessoais: sobrevive à exclusão do contato (contact_id vira NULL).
+  CREATE TABLE ai_runs (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    contact_id          INTEGER REFERENCES wa_contacts(id) ON DELETE SET NULL,
+    model               TEXT    NOT NULL,
+    input_tokens        INTEGER NOT NULL DEFAULT 0,
+    output_tokens       INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens   INTEGER NOT NULL DEFAULT 0,
+    cache_write_tokens  INTEGER NOT NULL DEFAULT 0,
+    created_at          TEXT    NOT NULL
+  );
+  CREATE INDEX idx_ai_runs_created ON ai_runs(created_at);
+
+  ALTER TABLE plants ADD COLUMN health TEXT CHECK (health IS NULL OR health IN ('bem', 'atencao', 'analise'));
+  ALTER TABLE plants ADD COLUMN location TEXT;
+  ALTER TABLE customers ADD COLUMN source TEXT NOT NULL DEFAULT 'site' CHECK (source IN ('site', 'whatsapp'));
+  `,
+  // v4: cadastro com o Google (o Google preenche nome e e-mail confirmados).
+  `
+  ALTER TABLE customers ADD COLUMN google_sub TEXT;
+  ALTER TABLE customers ADD COLUMN email_verified_at TEXT;
+  CREATE INDEX idx_customers_google_sub ON customers(google_sub);
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

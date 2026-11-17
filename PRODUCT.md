@@ -43,7 +43,24 @@ Oferta de teste (texto base): "Sua planta está sofrendo e você não sabe por q
 
 - **Regras de venda:** primeiro diagnóstico grátis, sem cartão. Só mensal e anual no teste. Anual em até 12x no cartão ou à vista no Pix; mensal em cartão recorrente ou Pix Automático. Sem fidelidade no mensal; cancelamento por uma mensagem no WhatsApp; 7 dias para desistir. Sem plano ilimitado: quem passa do limite sobe de faixa.
 - **Aviso semanal:** um por semana, com todas as plantas juntas; o cliente escolhe o dia e pode pausar com uma mensagem.
-- WhatsApp oficial e cobrança recorrente ainda não estão contratados; o site deixa os dois prontos para ligar.
+- Cobrança recorrente ainda não está contratada. O canal de WhatsApp já está pronto na API (Cloud API oficial da Meta), faltando o número oficial; até lá, testa-se com o número de teste da Meta.
+
+## Canal: WhatsApp com IA
+
+O WhatsApp é o canal principal; o formulário do site (`/cadastro`) continua como alternativa e grava no mesmo banco. Usamos só a **WhatsApp Cloud API oficial da Meta** (nada de API não oficial).
+
+**Fluxo da conversa:**
+1. O cliente manda "oi" (pelo botão "Teste grátis" do site ou por anúncio). A IA se apresenta como IA e pede o aceite da política de privacidade com dois botões ("Aceito" / "Agora não"). Antes do aceite, nada vai para a IA e nenhuma foto é guardada.
+2. O cliente manda a foto e recebe o **diagnóstico grátis** (um por pessoa): o que é a planta, como está e o que fazer agora. Na dúvida, "em análise".
+3. Convite para assinar: nome, cidade, plano, mensal ou anual e dia do aviso, tudo pela conversa; em seguida, o link de pagamento.
+4. Cada planta é cadastrada a partir da foto e ganha uma ficha (espécie, lugar, luz, vaso, fotos, histórico).
+5. Depois, perguntas e pedidos de ajuda consultam a ficha; o que o cliente faz (regou, adubou) entra no histórico.
+
+**Memória:** o banco da Plantabem, não a conversa. A Meta não guarda o histórico para nós; tudo o que entra e sai é gravado, e o que vale para sempre vira registro na ficha da planta.
+
+**Quando vai para uma sócia:** ingestão por pet ou criança (a IA orienta na hora a procurar veterinário, médico ou o CIATox e passa o caso), cancelamento, reclamação, cobrança, ou quando a IA não sabe ajudar. A IA fica em silêncio nessa conversa até a equipe devolvê-la pelo painel (lista "Precisa de pessoa", aba "Conversa" na ficha do cliente).
+
+**Custo:** cada resposta da IA registra o consumo; o painel mostra o custo médio por assinante, com a meta de até 20% do plano.
 
 ## Voice and claims
 

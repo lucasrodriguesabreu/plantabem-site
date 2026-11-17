@@ -3,6 +3,8 @@ import { get, run, transaction } from '../db.ts';
 import { nowISO } from '../lib/dates.ts';
 import { HttpError, parseJson } from '../lib/errors.ts';
 import { signupInput } from '../lib/schemas.ts';
+import { GoogleAuthError, readGoogleTicket, signGoogleTicket } from '../services/google.ts';
+import { z } from 'zod';
 import { CYCLES, MAX_PLANTS, PLAN_LIST, planPrice } from '../plans.ts';
 import { WEEKDAYS, type AppEnv, type Deps } from '../types.ts';
 
@@ -18,8 +20,48 @@ export function publicRoutes({ db, config, services }: Deps, signupLimiter: Midd
     c.json({
       paymentLink: config.paymentLink,
       whatsappNumber: config.whatsappNumber,
+      googleClientId: services.google.configured ? config.googleClientId : '',
     }),
   );
+
+  const googleTaken = (sub: string) =>
+    get<{ id: number }>(db, `SELECT id FROM customers WHERE google_sub = ? AND status != 'cancelado' LIMIT 1`, sub);
+  const GOOGLE_TAKEN = () =>
+    new HttpError(
+      409,
+      'google_ja_cadastrado',
+      'Esta conta Google já tem um cadastro em andamento. Se precisar de ajuda, fale com a gente.',
+    );
+
+  /**
+   * Cadastro com o Google: confere o ID token do botão do Google e devolve nome
+   * e e-mail confirmados, mais um comprovante assinado para enviar no /signup.
+   */
+  app.post('/signup/google', signupLimiter, async (c) => {
+    const { credential } = await parseJson(c, z.object({ credential: z.string().min(10).max(4096) }));
+    if (!services.google.configured) {
+      throw new HttpError(503, 'google_nao_configurado', 'O cadastro com o Google ainda não está disponível. Preencha os dados abaixo.');
+    }
+    let identity;
+    try {
+      identity = await services.google.verify(credential);
+    } catch (err) {
+      if (err instanceof GoogleAuthError) {
+        throw new HttpError(401, 'google_invalido', 'Não conseguimos confirmar sua conta Google. Tente de novo ou preencha os dados abaixo.');
+      }
+      throw err;
+    }
+    if (!identity.emailVerified) {
+      throw new HttpError(400, 'google_email_nao_confirmado', 'O e-mail desta conta Google não está confirmado. Preencha os dados abaixo.');
+    }
+    if (googleTaken(identity.sub)) throw GOOGLE_TAKEN();
+    return c.json({
+      name: identity.name,
+      email: identity.email,
+      picture: identity.picture,
+      ticket: signGoogleTicket(config.signupTicketSecret, identity),
+    });
+  });
 
   /** Tabela de planos (pública) — o site monta a escolha de plano a partir daqui. */
   app.get('/plans', (c) =>
@@ -48,14 +90,30 @@ export function publicRoutes({ db, config, services }: Deps, signupLimiter: Midd
       );
     }
 
+    // Com o comprovante do Google, o e-mail é o da conta Google (já confirmado).
+    let google: { sub: string; email: string } | null = null;
+    if (input.googleTicket) {
+      google = readGoogleTicket(config.signupTicketSecret, input.googleTicket);
+      if (!google) {
+        throw new HttpError(
+          400,
+          'google_expirado',
+          'A conexão com o Google expirou. Toque em "Continuar com o Google" de novo ou preencha o e-mail.',
+        );
+      }
+      if (googleTaken(google.sub)) throw GOOGLE_TAKEN();
+    }
+    const email = google?.email ?? input.email;
+
     const now = nowISO();
     const id = transaction(db, () => {
       const res = run(
         db,
         `INSERT INTO customers (name, whatsapp, email, city, plan, cycle, notice_day, status,
-                                lgpd_consent, lgpd_consent_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'aguardando_pagamento', 1, ?, ?, ?)`,
-        input.name, input.whatsapp, input.email, input.city, input.plan, input.cycle, input.noticeDay, now, now, now,
+                                lgpd_consent, lgpd_consent_at, google_sub, email_verified_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'aguardando_pagamento', 1, ?, ?, ?, ?, ?)`,
+        input.name, input.whatsapp, email, input.city, input.plan, input.cycle, input.noticeDay, now,
+        google?.sub ?? null, google ? now : null, now, now,
       );
       const customerId = Number(res.lastInsertRowid);
       for (const pet of input.pets) {
@@ -76,7 +134,7 @@ export function publicRoutes({ db, config, services }: Deps, signupLimiter: Midd
     const checkout = await services.payment.createCheckout({
       customerId: id,
       name: input.name,
-      email: input.email,
+      email,
       plan: input.plan,
       cycle: input.cycle,
       amountCents,

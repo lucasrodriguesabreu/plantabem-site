@@ -1,0 +1,269 @@
+import fs from 'node:fs';
+import { all, get, run, type DB } from '../db.ts';
+import { nowISO, todayISO } from '../lib/dates.ts';
+import { mimeOf, resolveMedia, saveMedia } from '../lib/media.ts';
+import type { KeyedQueue } from '../lib/queue.ts';
+import type { Config } from '../config.ts';
+import type { AssistantTurn, ImageMediaType } from './assistant.ts';
+import {
+  CONSENT_ACCEPT,
+  CONSENT_DECLINE,
+  contactSnapshot,
+  createToolExecutor,
+  loadContact,
+  localPhoneCandidates,
+} from './assistantTools.ts';
+import type { Services } from './index.ts';
+import type { WaButton } from './whatsapp.ts';
+
+/**
+ * Processa as mensagens recebidas, uma por vez por contato:
+ * consentimento LGPD → (foto) → IA com ferramentas → resposta pelo WhatsApp.
+ * Tudo o que entra e sai fica em `wa_messages`.
+ */
+
+export interface ConversationDeps {
+  db: DB;
+  config: Config;
+  services: Services;
+  queue: KeyedQueue;
+}
+
+const HISTORY_LIMIT = 20;
+const IMAGE_TYPES = new Set<ImageMediaType>(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+
+type MessageRow = {
+  id: number;
+  contactId: number;
+  waMessageId: string | null;
+  direction: 'in' | 'out';
+  author: 'cliente' | 'ia' | 'equipe';
+  type: 'text' | 'image' | 'interactive' | 'template' | 'outro';
+  body: string | null;
+  payload: string | null;
+  mediaId: string | null;
+  mediaPath: string | null;
+  processedAt: string | null;
+};
+
+const MESSAGE_COLS = `id, contact_id AS contactId, wa_message_id AS waMessageId, direction, author, type, body, payload,
+  media_id AS mediaId, media_path AS mediaPath, processed_at AS processedAt`;
+
+/** Envia pelo WhatsApp e grava em `wa_messages` (com status `falhou` se der erro). */
+export async function sendAndRecord(
+  deps: Pick<ConversationDeps, 'db' | 'services'>,
+  contactId: number,
+  msg: { text: string; buttons?: WaButton[] },
+  author: 'ia' | 'equipe',
+  staffUserId: number | null = null,
+): Promise<{ ok: boolean; id: number }> {
+  const contact = loadContact(deps.db, contactId);
+  let waId: string | null = null;
+  let status: 'enviada' | 'falhou' = 'enviada';
+  try {
+    const res = msg.buttons
+      ? await deps.services.whatsapp.sendButtons(contact.phone, msg.text, msg.buttons)
+      : await deps.services.whatsapp.sendText(contact.phone, msg.text);
+    waId = res.id;
+  } catch (err) {
+    console.error(`[whatsapp] falha ao enviar para o contato #${contactId}:`, err);
+    status = 'falhou';
+  }
+  const res = run(
+    deps.db,
+    `INSERT INTO wa_messages (contact_id, wa_message_id, direction, author, type, body, payload, status, staff_user_id, created_at)
+     VALUES (?, ?, 'out', ?, ?, ?, ?, ?, ?, ?)`,
+    contactId,
+    waId,
+    author,
+    msg.buttons ? 'interactive' : 'text',
+    msg.text,
+    msg.buttons ? msg.buttons.map((b) => b.id).join(',') : null,
+    status,
+    staffUserId,
+    nowISO(),
+  );
+  return { ok: status === 'enviada', id: Number(res.lastInsertRowid) };
+}
+
+/** Liga o contato ao cliente que já se cadastrou pelo site com o mesmo número. */
+function linkExistingCustomer(db: DB, contactId: number) {
+  const contact = loadContact(db, contactId);
+  if (contact.customerId) {
+    const c = get<{ status: string }>(db, 'SELECT status FROM customers WHERE id = ?', contact.customerId);
+    if (c?.status === 'ativo' && contact.stage !== 'cliente') run(db, `UPDATE wa_contacts SET stage = 'cliente' WHERE id = ?`, contactId);
+    return;
+  }
+  const candidates = localPhoneCandidates(contact.phone);
+  const customer = get<{ id: number; status: string; consentAt: string }>(
+    db,
+    `SELECT id, status, lgpd_consent_at AS consentAt FROM customers
+      WHERE whatsapp IN (${candidates.map(() => '?').join(', ')}) AND status != 'cancelado' ORDER BY id DESC LIMIT 1`,
+    ...candidates,
+  );
+  if (!customer) return;
+  // O aceite da política no cadastro do site vale para o canal (mesma política).
+  run(
+    db,
+    `UPDATE wa_contacts SET customer_id = ?, stage = ?, consent_at = COALESCE(consent_at, ?) WHERE id = ?`,
+    customer.id,
+    customer.status === 'ativo' ? 'cliente' : 'cadastro',
+    customer.consentAt,
+    contactId,
+  );
+}
+
+function historyFor(db: DB, contactId: number, beforeId: number): AssistantTurn['history'] {
+  const rows = all<MessageRow>(
+    db,
+    `SELECT ${MESSAGE_COLS} FROM wa_messages WHERE contact_id = ? AND id < ? ORDER BY id DESC LIMIT ?`,
+    contactId,
+    beforeId,
+    HISTORY_LIMIT,
+  ).reverse();
+  return rows.map((m) => {
+    if (m.direction === 'in') {
+      const prefix = m.type === 'image' ? '[foto] ' : m.type === 'interactive' ? '[tocou o botão] ' : m.type === 'outro' ? '[áudio/arquivo] ' : '';
+      return { role: 'user' as const, text: `${prefix}${m.body ?? ''}`.trim() || '[mensagem]' };
+    }
+    const prefix = m.author === 'equipe' ? '[resposta de uma sócia] ' : '';
+    return { role: 'assistant' as const, text: `${prefix}${m.body ?? ''}`.trim() || '[mensagem]' };
+  });
+}
+
+function contextText(db: DB, contactId: number): string {
+  const today = todayISO();
+  const weekday = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', timeZone: 'America/Sao_Paulo' }).format(new Date());
+  return [
+    'Contexto do sistema (não é mensagem do cliente).',
+    `Hoje: ${today} (${weekday}).`,
+    'Dados atuais deste contato no banco da Plantabem:',
+    JSON.stringify(contactSnapshot(db, contactId), null, 1),
+  ].join('\n');
+}
+
+function consentPrompt(siteUrl: string): { text: string; buttons: WaButton[] } {
+  return {
+    text:
+      'Oi! Eu sou a assistente da Plantabem, uma *inteligência artificial* que acompanha suas plantas. ' +
+      'Quando precisar, uma das sócias assume a conversa.\n\n' +
+      'Para ver suas fotos e guardar a ficha das plantas, preciso do seu aceite à nossa política de privacidade: ' +
+      `${siteUrl}/privacidade\n\nVocê pode pedir para apagar seus dados quando quiser.`,
+    buttons: [
+      { id: CONSENT_ACCEPT, title: 'Aceito' },
+      { id: CONSENT_DECLINE, title: 'Agora não' },
+    ],
+  };
+}
+
+const ONLY_TEXT_AND_PHOTO =
+  'Por enquanto eu entendo só texto e foto. Pode me mandar por escrito ou uma foto da planta? 🌿';
+const FALLBACK_ERROR =
+  'Tive um problema para responder agora. Já avisei a equipe, e uma das sócias continua com você por aqui.';
+const HANDOFF_NOTICE = 'Vou passar sua mensagem para uma das sócias, que continua com você por aqui.';
+
+async function processMessage(deps: ConversationDeps, messageId: number): Promise<void> {
+  const { db, services, config } = deps;
+  const msg = get<MessageRow>(db, `SELECT ${MESSAGE_COLS} FROM wa_messages WHERE id = ?`, messageId);
+  if (!msg || msg.direction !== 'in' || msg.processedAt) return;
+
+  const markHuman = (reason: string) =>
+    run(db, 'UPDATE wa_contacts SET needs_human = 1, handoff_reason = COALESCE(handoff_reason, ?) WHERE id = ?', reason, msg.contactId);
+
+  try {
+    linkExistingCustomer(db, msg.contactId);
+    if (msg.waMessageId) services.whatsapp.markRead(msg.waMessageId).catch(() => {});
+    let contact = loadContact(db, msg.contactId);
+
+    // Com uma sócia: a IA fica em silêncio até a equipe devolver a conversa.
+    if (contact.needsHuman) return;
+
+    if (msg.type === 'outro') {
+      await sendAndRecord(deps, contact.id, { text: ONLY_TEXT_AND_PHOTO }, 'ia');
+      return;
+    }
+
+    if (!contact.consentAt) {
+      if (msg.payload === CONSENT_ACCEPT) {
+        run(db, 'UPDATE wa_contacts SET consent_at = ? WHERE id = ?', nowISO(), contact.id);
+        contact = loadContact(db, contact.id);
+      } else if (msg.payload === CONSENT_DECLINE) {
+        await sendAndRecord(
+          deps,
+          contact.id,
+          { text: 'Tudo bem! Sem o aceite eu não consigo ver suas fotos nem guardar nada. Se mudar de ideia, é só mandar um oi.' },
+          'ia',
+        );
+        return;
+      } else {
+        // Nada vai para a IA antes do aceite.
+        await sendAndRecord(deps, contact.id, consentPrompt(config.siteUrl), 'ia');
+        return;
+      }
+    }
+
+    // Foto: baixa da Meta e guarda em disco (só depois do aceite).
+    let mediaPath = msg.mediaPath;
+    if (msg.type === 'image' && msg.mediaId && !mediaPath) {
+      const media = await services.whatsapp.downloadMedia(msg.mediaId);
+      mediaPath = saveMedia(config.mediaDir, contact.id, msg.waMessageId ?? `m${msg.id}`, media.bytes, media.mimeType);
+      run(db, 'UPDATE wa_messages SET media_path = ? WHERE id = ?', mediaPath, msg.id);
+    }
+    let image: AssistantTurn['message']['image'] = null;
+    if (mediaPath) {
+      const mediaType = mimeOf(mediaPath) as ImageMediaType;
+      if (IMAGE_TYPES.has(mediaType)) {
+        image = { mediaType, base64: fs.readFileSync(resolveMedia(config.mediaDir, mediaPath)).toString('base64') };
+      }
+    }
+
+    const turn: AssistantTurn = {
+      context: contextText(db, contact.id),
+      history: historyFor(db, contact.id, msg.id),
+      message: { text: msg.type === 'interactive' ? `[tocou o botão] ${msg.body ?? ''}` : msg.body, image },
+    };
+    const tools = createToolExecutor({
+      db,
+      payment: services.payment,
+      contactId: contact.id,
+      inbound: { waMessageId: msg.waMessageId, mediaPath },
+    });
+    const result = await services.assistant.respond(turn, tools);
+
+    const now = nowISO();
+    for (const u of result.usage) {
+      run(
+        db,
+        `INSERT INTO ai_runs (contact_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        contact.id, u.model, u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens, now,
+      );
+    }
+
+    if (result.text) await sendAndRecord(deps, contact.id, { text: result.text }, 'ia');
+    if (result.refused) {
+      markHuman('a IA não respondeu');
+      if (!result.text) await sendAndRecord(deps, contact.id, { text: HANDOFF_NOTICE }, 'ia');
+    }
+  } catch (err) {
+    console.error(`[conversa] erro na mensagem #${messageId}:`, err);
+    markHuman('erro ao responder');
+    await sendAndRecord(deps, msg.contactId, { text: FALLBACK_ERROR }, 'ia').catch(() => {});
+  } finally {
+    run(db, 'UPDATE wa_messages SET processed_at = ? WHERE id = ?', nowISO(), messageId);
+  }
+}
+
+export function enqueueMessage(deps: ConversationDeps, contactId: number, messageId: number) {
+  deps.queue.enqueue(contactId, () => processMessage(deps, messageId));
+}
+
+/** Ao subir, retoma as mensagens que chegaram e não foram tratadas. */
+export function resumePending(deps: ConversationDeps) {
+  const pending = all<{ id: number; contactId: number }>(
+    deps.db,
+    `SELECT id, contact_id AS contactId FROM wa_messages WHERE direction = 'in' AND processed_at IS NULL ORDER BY id`,
+  );
+  for (const m of pending) enqueueMessage(deps, m.contactId, m.id);
+  if (pending.length) console.info(`[conversa] retomando ${pending.length} mensagem(ns) pendente(s)`);
+}

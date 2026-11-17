@@ -61,18 +61,146 @@ esse arquivo (com o servidor parado, ou usando `sqlite3 .backup`).
 | `MINUTES_LIMIT` | `30` | Minutos/cliente/mês acima dos quais o cliente aparece em `customersOverLimit` |
 | `SESSION_DAYS` | `14` | Validade da sessão da equipe |
 | `STAFF_EMAIL`, `STAFF_PASSWORD`, `STAFF_NAME` | — | Só para `npm run create-staff` |
+| `WHATSAPP_TOKEN` | vazio | Token permanente da Cloud API (usuário do sistema). Com ele e o `WHATSAPP_PHONE_NUMBER_ID`, a API envia de verdade; sem eles, usa o noop (só log) |
+| `WHATSAPP_PHONE_NUMBER_ID` | vazio | Id do número na Meta (não é o número de telefone) |
+| `WHATSAPP_APP_SECRET` | vazio | Chave secreta do app na Meta: valida o `X-Hub-Signature-256` do webhook. Sem ela, o webhook responde 503 |
+| `WHATSAPP_VERIFY_TOKEN` | vazio | Texto que vocês inventam e repetem na tela do webhook da Meta |
+| `WHATSAPP_GRAPH_VERSION` | `v23.0` | Versão da Graph API |
+| `ANTHROPIC_API_KEY` | vazio | Chave da Claude API. Sem ela, a IA não responde e toda conversa vai para a lista "Precisa de pessoa" |
+| `SITE_URL` | `WEB_ORIGIN` | Endereço público do site, usado no link da política de privacidade enviado pelo WhatsApp |
+| `MEDIA_DIR` | `api/data/media` | Onde ficam as fotos recebidas |
+| `USD_BRL` | `5.5` | Cotação para mostrar o custo da IA em reais nas métricas |
+| `GOOGLE_CLIENT_ID` | vazio | Client id OAuth do Google (tipo "Aplicativo da Web"). Sem ele, o botão "Continuar com o Google" não aparece |
+| `SIGNUP_TICKET_SECRET` | aleatório a cada início | Assina o comprovante do Google entre o clique no botão e o envio do cadastro. Defina em produção para o comprovante sobreviver a um reinício |
 
 Nenhuma senha ou chave vai para o repositório: `.env` está no `.gitignore`.
 
-## Integrações (ainda não ligadas)
+## WhatsApp com IA (Cloud API da Meta + Claude)
 
-- `src/services/whatsapp.ts` — interface `WhatsAppService`; a implementação
-  atual (`NoopWhatsAppService`) só registra no log.
-- `src/services/payment.ts` — interface `PaymentService`; a atual
-  (`NoopPaymentService`) devolve o `PAYMENT_LINK` fixo.
+O cliente fala com uma IA pelo WhatsApp oficial: faz o diagnóstico grátis por
+foto, se cadastra, cadastra as plantas e depois tira dúvidas. O formulário do
+site continua como alternativa e grava no mesmo banco (`customers.source` diz
+de onde veio).
 
-Os comentários nesses arquivos explicam onde a integração real entra. As
-implementações são escolhidas em `src/services/index.ts`.
+```
+Cliente ──► Meta ──► POST /api/webhooks/whatsapp (HMAC verificado, grava, 200 na hora)
+                        ▼ fila por contato (uma mensagem por vez; retoma pendentes ao subir)
+                services/conversation.ts ─ consentimento LGPD → foto em disco → IA
+                        ▼
+                services/assistant.ts (Claude) + services/assistantTools.ts (SQLite)
+                        ▼
+                services/whatsapp.ts (Graph API) ──► Cliente
+```
+
+- **Memória:** o banco. A Meta não devolve histórico, então toda mensagem que
+  entra e sai fica em `wa_messages`. A IA recebe os dados do contato (cliente,
+  plano, plantas) e as últimas 20 mensagens; o que importa para sempre vira
+  registro na ficha (`plant_records`), com foto (`plant_photos`).
+- **Consentimento:** antes do aceite (botão "Aceito"), nada vai para a IA e as
+  fotos não são baixadas. Quem já se cadastrou pelo site com o mesmo número é
+  reconhecido e herda o aceite do cadastro.
+- **IA:** `claude-opus-5-5`, `effort: "low"`, `fallbacks: "default"` (beta
+  `server-side-fallback-2026-07-01`), prompt de sistema fixo com cache, foto em
+  base64, loop de ferramentas escrito à mão (máx. 8 rodadas) com ferramentas em
+  modo `strict`. As ferramentas recebem o contato do servidor, nunca do modelo.
+  Ferramentas: `ver_contexto`, `registrar_consentimento`, `cadastrar_cliente`,
+  `cadastrar_planta` (respeita o limite do plano), `ficha_planta`,
+  `registrar_diagnostico` (um grátis para quem não assina; "em análise" nunca vira
+  "segura"), `marcar_feito`, `semana`, `link_pagamento`, `encaminhar_socia`.
+- **Precisa de pessoa:** `encaminhar_socia`, uma recusa do modelo, um erro ou a
+  falta de `ANTHROPIC_API_KEY` marcam o contato com `needs_human`. A IA fica em
+  silêncio nesse contato até a equipe devolver a conversa no painel.
+- **Custo:** cada chamada ao modelo grava os tokens em `ai_runs`; `GET /api/metrics`
+  mostra o custo médio por assinante (`aiCostThisMonth`). Para trocar de modelo
+  (ex.: `claude-sonnet-5-5`), mude `ASSISTANT_MODEL` em `src/services/assistant.ts`.
+- Áudio, vídeo e documentos: a IA responde que por enquanto entende só texto e foto.
+- Fora daqui: o aviso semanal agendado (precisa de um modelo aprovado pela Meta;
+  `sendTemplate` já existe) e a cobrança automática.
+
+### Configurar o app na Meta
+
+1. Em [developers.facebook.com](https://developers.facebook.com), **Meus apps → Criar app**,
+   tipo **Empresa** (caso de uso "Conectar-se com clientes pelo WhatsApp"), ligado ao
+   portfólio empresarial da Plantabem.
+2. No app, adicione o produto **WhatsApp** e abra **Configuração da API**. Ali estão o
+   **número de teste**, o **Identificação do número de telefone** (vai em
+   `WHATSAPP_PHONE_NUMBER_ID`) e um token temporário de 24 h. Em "Para", cadastre e
+   confirme (por código) até 5 celulares de vocês: o número de teste só conversa com eles.
+3. **Token permanente:** em Configurações do negócio → **Usuários do sistema**, crie um
+   usuário administrador, atribua a ele o app e a conta do WhatsApp e gere um token com as
+   permissões `whatsapp_business_messaging` e `whatsapp_business_management`
+   → `WHATSAPP_TOKEN`.
+4. **Chave secreta do app:** Configurações do app → Básico → Chave secreta do app
+   → `WHATSAPP_APP_SECRET`.
+5. Invente um texto longo para `WHATSAPP_VERIFY_TOKEN` e suba a API com as variáveis.
+6. **Webhook:** WhatsApp → Configuração → Webhook → URL de callback
+   `https://SEU-DOMINIO/api/webhooks/whatsapp` e o mesmo token de verificação →
+   **Verificar e salvar**. Depois, em "Campos do webhook", **assine `messages`**.
+7. Chave da Claude API no [Console da Anthropic](https://platform.claude.com) → `ANTHROPIC_API_KEY`.
+
+### Testar com o número de teste
+
+```bash
+cd api
+npm run dev
+cloudflared tunnel --url http://localhost:8787   # em outro terminal; use a URL https que ele mostrar no passo 6
+```
+
+Do celular cadastrado em "Para", mande "oi" para o número de teste. Deve chegar o
+pedido de aceite com os botões; toque em "Aceito" e mande a foto de uma planta.
+Confira as linhas em `wa_messages`, `plant_records` e `ai_runs` e a conversa no painel
+(Conversas, ou a aba "Conversa" na ficha do cliente).
+
+Se a verificação do webhook falhar, confira o `WHATSAPP_VERIFY_TOKEN`; se as mensagens
+não chegarem, confira se o campo `messages` está assinado e se o celular está na lista
+"Para". Respostas 401 no log = `WHATSAPP_APP_SECRET` errado.
+
+### Número próprio (produção)
+
+Adicionem o número oficial em WhatsApp → Configuração da API → Adicionar número
+(nome de exibição aprovado pela Meta, verificação do negócio e forma de pagamento
+das conversas), troquem o `WHATSAPP_PHONE_NUMBER_ID` e deixem o app no modo ativo
+(pede a URL da política de privacidade do site). `WHATSAPP_NUMBER` continua sendo o
+número mostrado no site (`wa.me`).
+
+## Cadastro com o Google
+
+No passo "Você" do `/cadastro`, o botão oficial "Continuar com o Google"
+(Google Identity Services) traz o nome e o e-mail confirmados; o cliente segue
+as etapas de sempre. Não há senha nem login de cliente: a conta Google fica
+ligada ao cadastro (`customers.google_sub`, `email_verified_at`) para um login
+futuro. O cadastro só com e-mail continua igual.
+
+1. O site carrega o botão com o `googleClientId` de `GET /api/config`.
+2. O Google devolve um ID token; o site manda para `POST /api/signup/google`
+   `{ credential }`. A API confere o token (assinatura, emissor, validade e o
+   client id) com a `google-auth-library` e exige e-mail confirmado. Resposta:
+   `{ name, email, picture, ticket }`. 409 `google_ja_cadastrado` se a conta já tem
+   cadastro em andamento.
+3. O `/api/signup` recebe `googleTicket`: o e-mail gravado passa a ser o da conta
+   Google. O comprovante vale 6 h; vencido ou adulterado → 400 `google_expirado`.
+
+**Configurar no Google Cloud:**
+
+1. Em [console.cloud.google.com](https://console.cloud.google.com), crie (ou escolha)
+   um projeto da Plantabem.
+2. **APIs e serviços → Tela de consentimento OAuth** (Google Auth Platform): tipo
+   **Externo**, nome "Plantabem", e-mail de suporte, logo, links da página inicial e da
+   política de privacidade (`/privacidade`) e o domínio `plantabem.com.br`. Escopos:
+   só os básicos (`openid`, `email`, `profile`), que não pedem verificação do Google.
+   Publique o app (em "Teste" só os usuários de teste conseguem entrar).
+3. **Credenciais → Criar credenciais → ID do cliente OAuth → Aplicativo da Web.**
+   Em **Origens JavaScript autorizadas**, coloque `https://plantabem.com.br` (e
+   `https://www.plantabem.com.br`, se usar) e, para desenvolvimento,
+   `http://localhost` e `http://localhost:5173`. O botão não precisa de URI de
+   redirecionamento.
+4. Copie o **ID do cliente** para `GOOGLE_CLIENT_ID` e reinicie a API.
+
+## Pagamento (ainda não ligado)
+
+`src/services/payment.ts` — interface `PaymentService`; a atual
+(`NoopPaymentService`) devolve o `PAYMENT_LINK` fixo. As implementações são
+escolhidas em `src/services/index.ts`.
 
 Enquanto não há pagamento integrado, a equipe ativa o cliente
 (`PATCH /api/customers/:id/status` → `ativo`) e registra cada renovação
@@ -101,9 +229,10 @@ Datas de negócio em `AAAA-MM-DD` no fuso de São Paulo; carimbos de data/hora e
 | Método | Rota | Descrição |
 | --- | --- | --- |
 | GET | `/api/health` | `{ ok: true }` |
-| GET | `/api/config` | `{ paymentLink, whatsappNumber }` (vazios se não configurados) |
+| GET | `/api/config` | `{ paymentLink, whatsappNumber, googleClientId }` (vazios se não configurados) |
 | GET | `/api/plans` | Tabela de planos (ver abaixo) |
-| POST | `/api/signup` | Cadastro (limite: 10 por IP a cada 15 min) |
+| POST | `/api/signup` | Cadastro (limite: 10 por IP a cada 15 min). Aceita `googleTicket` (ver "Cadastro com o Google") |
+| POST | `/api/signup/google` | `{ credential }` (ID token do botão do Google) → `{ name, email, picture, ticket }` (mesmo limite) |
 
 `GET /api/plans`:
 
@@ -174,10 +303,10 @@ mesmo domínio). Em desenvolvimento, `localhost:5173` → `localhost:8787` funci
 | Método | Rota | Descrição |
 | --- | --- | --- |
 | GET | `/api/customers?status=&q=&limit=&offset=` | Cada cliente traz `plan`, `cycle` e `noticeDay`. Lista com `plantCount`, `petCount`, `minutesThisMonth`. `q` busca em nome, e-mail, cidade e WhatsApp. Resposta `{ items, total, limit, offset }` |
-| GET | `/api/customers/:id` | `{ customer, pets, plants[] (cada uma com reminders[]), interactions, minutesThisMonth }` |
+| GET | `/api/customers/:id` | `{ customer, pets, plants[] (cada uma com reminders[], records[] e photos[]), interactions, minutesThisMonth, contacts[] }`. `customer.source` é `site` ou `whatsapp` |
 | PATCH | `/api/customers/:id/status` | `{ status, reason?, startDate? }`. `cancelado` exige `reason`. A 1ª ativação grava `startDate` (padrão: hoje), `renewalDate` = início + 30 dias e 1 mês pago (anual: + 365 dias e 12 meses) |
 | POST | `/api/customers/:id/renew` | Registra mais um ciclo pago (só clientes ativos): mensal `monthsPaid + 1`, `renewalDate + 30 dias`; anual `+ 12` e `+ 365 dias` |
-| DELETE | `/api/customers/:id` | **Exclusão LGPD**: apaga cliente, pets, plantas, lembretes e interações |
+| DELETE | `/api/customers/:id` | **Exclusão LGPD**: apaga cliente, pets, plantas, ficha (registros e fotos), lembretes, interações, conversas do WhatsApp e os arquivos de foto em disco. O custo da IA (`ai_runs`) fica, sem vínculo com a pessoa |
 | POST | `/api/customers/:id/plants` | Adiciona planta (409 se já atingiu o limite do plano do cliente). Aceita também `species` e `toxicity` |
 | PATCH | `/api/plants/:id` | Edição parcial: `nickname`, `species`, `light`, `potType`, `environment`, `toxicity` (`toxica` \| `segura` \| `incerta`), `notes` |
 | DELETE | `/api/plants/:id` | Remove planta (e os lembretes dela) |
@@ -190,6 +319,20 @@ mesmo domínio). Em desenvolvimento, `localhost:5173` → `localhost:8787` funci
 | DELETE | `/api/reminders/:id` | Remove |
 | GET | `/api/reminders/week` | Pendentes até hoje + 7 dias (inclui atrasados, com `overdue: true`), de clientes não cancelados, com nome da planta e do cliente |
 | GET | `/api/metrics` | Ver abaixo |
+| GET | `/api/whatsapp/contacts?needsHuman=1&limit=` | Contatos do WhatsApp; os que "precisam de pessoa" primeiro. Cada um traz `windowOpen` (janela de 24 h da Meta) |
+| GET | `/api/whatsapp/contacts/:id/messages` | `{ contact, messages[] }` (até 300; fotos em `mediaUrl`) |
+| POST | `/api/whatsapp/contacts/:id/reply` | `{ text }`: resposta da sócia pelo WhatsApp, gravada com `author = 'equipe'`. 409 fora da janela de 24 h |
+| POST | `/api/whatsapp/contacts/:id/takeover` | A equipe assume; a IA para de responder |
+| POST | `/api/whatsapp/contacts/:id/handback` | Devolve a conversa para a IA |
+| DELETE | `/api/whatsapp/contacts/:id` | Exclusão LGPD de um contato sem cadastro (mensagens e fotos) |
+| GET | `/api/whatsapp/messages/:id/media`, `/api/whatsapp/photos/:id` | Arquivo da foto |
+
+### Webhook (sem sessão; autenticado pela assinatura da Meta)
+
+| Método | Rota | Descrição |
+| --- | --- | --- |
+| GET | `/api/webhooks/whatsapp` | Desafio de verificação (`hub.verify_token`) |
+| POST | `/api/webhooks/whatsapp` | Mensagens e status. Exige `X-Hub-Signature-256` válido (401 sem ele). Idempotente pelo id da mensagem. Fora do CORS, limite de corpo de 1 MB |
 
 `topic` nas interações é opcional e serve para agrupar perguntas parecidas
 (ex.: "toxicidade", "rega"); sem ele, o agrupamento usa o texto da pergunta.
@@ -198,7 +341,7 @@ mesmo domínio). Em desenvolvimento, `localhost:5173` → `localhost:8787` funci
 
 ```json
 {
-  "goals": { "payingCustomers": 30, "secondMonthRenewalRate": 0.6 },
+  "goals": { "payingCustomers": 30, "secondMonthRenewalRate": 0.6, "aiCostMaxShareOfPlan": 0.2 },
   "customers": {
     "activePaying": 12, "awaitingPayment": 3, "cancelled": 2,
     "byPlan": { "vaso": 7, "varanda": 4, "jardim": 1 },
@@ -211,6 +354,11 @@ mesmo domínio). Em desenvolvimento, `localhost:5173` → `localhost:8787` funci
     "avgPerActiveCustomer": 20, "avgPerCustomerServed": 24,
     "customersOverLimit": [{ "customerId": 7, "name": "…", "status": "ativo", "minutes": 42 }]
   },
+  "aiCostThisMonth": {
+    "month": "2026-11", "requests": 410, "costUsd": 6.1, "costBrl": 33.55, "usdBrl": 5.5,
+    "avgPerActiveCustomerBrl": 2.8, "targetMaxPerCustomerBrl": 3.98,
+    "byModel": [{ "model": "claude-opus-5-5", "runs": 410, "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "contacts": 30, "costUsd": 6.1 }]
+  },
   "cancellationReasons": [{ "reason": "Achou caro", "count": 2 }],
   "topQuestions": [{ "question": "toxicidade", "count": 9 }]
 }
@@ -222,6 +370,7 @@ Definições:
 - **Renovação do 2º mês**: só assinantes mensais. Entre clientes mensais cujo início foi há 30 dias ou mais (`eligible`), quantos têm 2 ou mais meses pagos (`renewed`). `rate` é `null` enquanto ninguém completou o 1º mês.
 - **Minutos no mês**: soma das interações do mês corrente. `avgPerActiveCustomer` divide pelo número de ativos; `avgPerCustomerServed`, por quem foi atendido no mês.
 - **Motivos de cancelamento** e **perguntas frequentes**: agrupados sem diferenciar maiúsculas/minúsculas.
+- **Custo da IA**: tokens de `ai_runs` no mês × preço de cada modelo (`src/lib/aiPricing.ts`), em dólar e em reais (`USD_BRL`). `avgPerActiveCustomerBrl` divide pelo número de ativos (inclui o custo dos testes grátis); a meta é até 20% do plano Vaso mensal.
 
 ## Estrutura
 
@@ -232,11 +381,13 @@ src/
   config.ts         variáveis de ambiente
   db.ts             conexão SQLite + migrações (PRAGMA user_version)
   plans.ts          tabela de planos, ciclos e limites (fonte única)
-  routes/           public, auth, customers, records (plantas/lembretes/interações), metrics
-  services/         whatsapp.ts e payment.ts (pontos de extensão, hoje "noop")
-  lib/              erros, validação (zod), datas, senha, limite de requisições
+  routes/           public, auth, customers, records (plantas/lembretes/interações), metrics,
+                    whatsapp (webhook da Meta), conversations (conversas no painel)
+  services/         whatsapp.ts (Cloud API / noop), assistant.ts (Claude), assistantTools.ts,
+                    conversation.ts (fila → IA → resposta), payment.ts
+  lib/              erros, validação (zod), datas, senha, limite de requisições, fila, mídia, preços da IA
 scripts/create-staff.ts
-test/api.test.ts
+test/api.test.ts, test/whatsapp.test.ts (Claude falso injetado; nada sai para a rede)
 ```
 
 Para mudar o esquema do banco, acrescente uma migração no fim da lista em

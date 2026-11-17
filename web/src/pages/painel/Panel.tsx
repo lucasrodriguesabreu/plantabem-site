@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { LIGHT_LABEL, Logo, PlantMark, TOX_LABEL, ToxBadge } from '../../brand/Brand';
 import {
@@ -7,8 +7,11 @@ import {
   ENV_LABEL,
   formatDate,
   formatWhatsapp,
+  HEALTH_LABEL,
+  mediaSrc,
   PET_LABEL,
   REMINDER_LABEL,
+  STAGE_LABEL,
   STATUS_LABEL,
   type CustomerDetail,
   type CustomerRow,
@@ -18,6 +21,8 @@ import {
   type StaffUser,
   type Status,
   type Toxicity,
+  type WaContact,
+  type WaMessage,
   type WeekReminder,
 } from '../../lib/api';
 import './panel.css';
@@ -63,6 +68,8 @@ export default function Panel() {
           <Route index element={<Overview />} />
           <Route path="clientes" element={<Customers />} />
           <Route path="clientes/:id" element={<CustomerPage />} />
+          <Route path="conversas" element={<Conversations />} />
+          <Route path="conversas/:contactId" element={<ContactPage />} />
         </Route>
       </Routes>
     </AuthCtx.Provider>
@@ -133,6 +140,7 @@ function Shell() {
             Visão geral
           </NavLink>
           <NavLink to="/painel/clientes">Clientes</NavLink>
+          <NavLink to="/painel/conversas">Conversas</NavLink>
         </nav>
         <div className="painel-user">
           <span>{user?.name}</span>
@@ -198,6 +206,14 @@ function Overview() {
             invert
             note={`${m.minutesThisMonth.totalMinutes} min no total em ${m.minutesThisMonth.month}`}
           />
+          <Goal
+            label="Custo da IA por assinante no mês (R$)"
+            value={m.aiCostThisMonth.avgPerActiveCustomerBrl}
+            goal={m.aiCostThisMonth.targetMaxPerCustomerBrl}
+            unit=""
+            invert
+            note={`R$ ${m.aiCostThisMonth.costBrl.toFixed(2).replace('.', ',')} no total (${m.aiCostThisMonth.requests} chamadas). Limite: 20% do plano Vaso.`}
+          />
         </section>
       )}
 
@@ -245,6 +261,7 @@ function Overview() {
         </section>
         {m && (
           <aside className="painel-lateral">
+            <NeedsHuman />
             <section>
               <h2 className="t3">Acima de {m.minutesThisMonth.limitPerCustomer} min no mês</h2>
               {m.minutesThisMonth.customersOverLimit.length ? (
@@ -404,6 +421,8 @@ function CustomerPage() {
   const navigate = useNavigate();
   const { data, error, reload } = useLoad<CustomerDetail>(`/customers/${id}`);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('aba') === 'conversa' ? 'conversa' : 'ficha';
 
   async function act(fn: () => Promise<unknown>, ok?: string) {
     setMsg(null);
@@ -433,17 +452,36 @@ function CustomerPage() {
               {formatWhatsapp(c.whatsapp)}
             </a>
             <span>{c.city}</span>
-            {c.email && <span>{c.email}</span>}
+            {c.email && <span>{c.email}{c.googleLinked ? ' (confirmado pelo Google)' : ''}</span>}
+            {c.source === 'whatsapp' && <span>Cadastro pelo WhatsApp</span>}
             <span>Cadastro em {formatDate(c.createdAt)}</span>
           </p>
         </div>
         <StatusTag status={c.status} />
+      </div>
+      <div className="abas" role="tablist" aria-label="Seções do cliente">
+        <button role="tab" aria-selected={tab === 'ficha'} onClick={() => setParams({})}>
+          Ficha
+        </button>
+        <button role="tab" aria-selected={tab === 'conversa'} onClick={() => setParams({ aba: 'conversa' })}>
+          Conversa{data.contacts.some((ct) => ct.needsHuman) ? ' · precisa de pessoa' : ''}
+        </button>
       </div>
       {msg && (
         <p className={`aviso ${msg.ok ? 'ok' : ''}`} role={msg.ok ? 'status' : 'alert'}>
           {msg.text}
         </p>
       )}
+
+      {tab === 'conversa' &&
+        (data.contacts.length ? (
+          data.contacts.map((ct) => <Conversation key={ct.id} contactId={ct.id} onChange={reload} />)
+        ) : (
+          <p className="vazio">Este cliente ainda não falou com a gente pelo WhatsApp oficial.</p>
+        ))}
+
+      {tab === 'ficha' && (
+        <>
 
       <section className="bloco" aria-labelledby="assinatura">
         <h2 id="assinatura" className="t3">
@@ -554,7 +592,10 @@ function CustomerPage() {
         <h2 id="lgpd" className="t3">
           Excluir todos os dados (pedido LGPD)
         </h2>
-        <p>Apaga o cliente, os pets, as plantas, os lembretes e os atendimentos. Não dá para desfazer. Apague também as fotos no WhatsApp.</p>
+        <p>
+          Apaga o cliente, os pets, as plantas, a ficha com fotos e histórico, os lembretes, os atendimentos e as conversas do WhatsApp
+          (com as fotos guardadas no servidor). Não dá para desfazer. O histórico no aparelho de WhatsApp da equipe precisa ser apagado à mão.
+        </p>
         <DeleteForm
           name={c.name}
           onDelete={() =>
@@ -565,6 +606,8 @@ function CustomerPage() {
           }
         />
       </section>
+        </>
+      )}
     </div>
   );
 }
@@ -657,7 +700,18 @@ function PlantEditor({ plant, onChange }: { plant: Plant; onChange: () => void }
         <h3 className="t3">{plant.nickname}</h3>
         <p className="apoio">
           {LIGHT_LABEL[plant.light]} · {ENV_LABEL[plant.environment]} · vaso {plant.potType.toLowerCase()}
+          {plant.location ? ` · ${plant.location}` : ''}
+          {plant.health ? ` · estado: ${HEALTH_LABEL[plant.health].toLowerCase()}` : ''}
         </p>
+        {plant.photos.length > 0 && (
+          <div className="miniaturas">
+            {plant.photos.slice(0, 6).map((ph) => (
+              <a key={ph.id} href={mediaSrc(ph.url)} target="_blank" rel="noopener noreferrer">
+                <img src={mediaSrc(ph.url)} alt={`Foto de ${formatDate(ph.createdAt)}`} loading="lazy" />
+              </a>
+            ))}
+          </div>
+        )}
         {plant.notes && <p className="nota">“{plant.notes}”</p>}
 
         <form
@@ -736,6 +790,7 @@ function PlantEditor({ plant, onChange }: { plant: Plant; onChange: () => void }
             <button className="btn pequeno secundario">Adicionar</button>
           </form>
         </div>
+        <PlantHistory records={plant.records} />
         {msg && <p className="aviso">{msg}</p>}
         <p className="apoio">Estado atual: {TOX_LABEL[plant.toxicity]}</p>
       </div>
@@ -796,5 +851,283 @@ function InteractionForm({ customerId, onSaved }: { customerId: number; onSaved:
       {error && <p className="aviso atend-largo">{error}</p>}
       <button className="btn pequeno">Registrar atendimento</button>
     </form>
+  );
+}
+
+// ---------- ficha: histórico da planta ----------
+const RECORD_LABEL: Record<Plant['records'][number]['kind'], string> = {
+  cadastro: 'Cadastro',
+  foto: 'Foto',
+  diagnostico: 'Diagnóstico',
+  feito: 'Feito',
+  orientacao: 'Orientação',
+};
+const SOURCE_LABEL = { ia: 'IA', equipe: 'equipe', cliente: 'cliente' } as const;
+
+function PlantHistory({ records }: { records: Plant['records'] }) {
+  if (!records.length) return null;
+  return (
+    <div className="historico">
+      <p className="rotulo">Histórico</p>
+      <ol className="lista-simples">
+        {records.slice(0, 12).map((r) => (
+          <li key={r.id}>
+            <span>
+              <strong>{RECORD_LABEL[r.kind]}</strong> · {r.title}
+              {r.health && <span className="tag">{HEALTH_LABEL[r.health]}</span>}
+              {r.text && <span className="apoio resposta">{r.text}</span>}
+            </span>
+            <span className="historico-lado">
+              {r.photoUrl && (
+                <a href={mediaSrc(r.photoUrl)} target="_blank" rel="noopener noreferrer">
+                  <img className="historico-foto" src={mediaSrc(r.photoUrl)} alt="Foto do registro" loading="lazy" />
+                </a>
+              )}
+              <span className="num apoio">
+                {formatDateTime(r.createdAt)} · {SOURCE_LABEL[r.source]}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+// ---------- WhatsApp ----------
+function formatDateTime(iso: string) {
+  return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+const AUTHOR_LABEL: Record<WaMessage['author'], string> = { cliente: 'Cliente', ia: 'IA', equipe: 'Equipe' };
+const MSG_STATUS: Partial<Record<WaMessage['status'], string>> = { entregue: 'entregue', lida: 'lida', falhou: 'não enviada' };
+
+function contactName(ct: WaContact) {
+  return ct.customerName ?? ct.profileName ?? `+${ct.phone}`;
+}
+
+/** Lista curta na visão geral: quem está esperando uma sócia. */
+function NeedsHuman() {
+  const list = useLoad<{ items: WaContact[] }>('/whatsapp/contacts?needsHuman=1');
+  return (
+    <section>
+      <h2 className="t3">Precisa de pessoa</h2>
+      {list.error && <p className="aviso">{list.error}</p>}
+      {list.data && list.data.items.length === 0 && <p className="vazio">Ninguém esperando. A IA está dando conta.</p>}
+      {list.data && list.data.items.length > 0 && (
+        <ul className="lista-simples">
+          {list.data.items.map((ct) => (
+            <li key={ct.id}>
+              <Link to={`/painel/conversas/${ct.id}`}>{contactName(ct)}</Link>
+              <span className="apoio">{ct.handoffReason ?? ''}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Conversations() {
+  const [onlyHuman, setOnlyHuman] = useState(true);
+  const list = useLoad<{ items: WaContact[] }>(`/whatsapp/contacts?limit=200${onlyHuman ? '&needsHuman=1' : ''}`);
+  return (
+    <div className="painel-pagina">
+      <h1 className="t2">Conversas do WhatsApp</h1>
+      <div className="abas" role="tablist" aria-label="Filtrar conversas">
+        <button role="tab" aria-selected={onlyHuman} onClick={() => setOnlyHuman(true)}>
+          Precisa de pessoa
+        </button>
+        <button role="tab" aria-selected={!onlyHuman} onClick={() => setOnlyHuman(false)}>
+          Todas
+        </button>
+      </div>
+      {list.error && <p className="aviso">{list.error}</p>}
+      {list.data && list.data.items.length === 0 && (
+        <p className="vazio">{onlyHuman ? 'Ninguém esperando uma sócia agora.' : 'Ainda não chegou nenhuma mensagem pelo WhatsApp oficial.'}</p>
+      )}
+      {list.data && list.data.items.length > 0 && (
+        <div className="tabela-rolagem">
+          <table className="tabela">
+            <thead>
+              <tr>
+                <th>Contato</th>
+                <th>Etapa</th>
+                <th>Última mensagem</th>
+                <th>Motivo</th>
+                <th>Quando</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.data.items.map((ct) => (
+                <tr key={ct.id}>
+                  <td>
+                    <Link to={`/painel/conversas/${ct.id}`}>{contactName(ct)}</Link>
+                    {ct.needsHuman && <span className="tag">com a equipe</span>}
+                  </td>
+                  <td>{STAGE_LABEL[ct.stage]}</td>
+                  <td className="conversa-previa">{ct.lastMessage ?? '—'}</td>
+                  <td>{ct.handoffReason ?? '—'}</td>
+                  <td className="num">{ct.lastInboundAt ? formatDateTime(ct.lastInboundAt) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ContactPage() {
+  const { contactId } = useParams();
+  const navigate = useNavigate();
+  return (
+    <div className="painel-pagina">
+      <p>
+        <Link to="/painel/conversas">← Conversas</Link>
+      </p>
+      <Conversation contactId={Number(contactId)} showHeader onDeleted={() => navigate('/painel/conversas')} />
+    </div>
+  );
+}
+
+/** Conversa de um contato: mensagens, fotos, resposta da sócia e devolução para a IA. */
+function Conversation({ contactId, showHeader = false, onChange, onDeleted }: { contactId: number; showHeader?: boolean; onChange?: () => void; onDeleted?: () => void }) {
+  const conv = useLoad<{ contact: WaContact; messages: WaMessage[] }>(`/whatsapp/contacts/${contactId}/messages`);
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+  const reload = conv.reload;
+
+  // Atualiza sozinha a cada 15 s enquanto a aba está aberta.
+  useEffect(() => {
+    const t = setInterval(reload, 15_000);
+    return () => clearInterval(t);
+  }, [reload]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' });
+  }, [conv.data?.messages.length]);
+
+  async function run(fn: () => Promise<unknown>) {
+    setError('');
+    try {
+      await fn();
+      reload();
+      onChange?.();
+    } catch (e) {
+      setError((e as ApiError).message);
+    }
+  }
+  async function reply(e: FormEvent) {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setSending(true);
+    await run(async () => {
+      await api(`/whatsapp/contacts/${contactId}/reply`, { method: 'POST', json: { text } });
+      setText('');
+    });
+    setSending(false);
+  }
+
+  if (conv.error) return <p className="aviso">{conv.error}</p>;
+  if (!conv.data) return <p>Carregando…</p>;
+  const { contact, messages } = conv.data;
+
+  return (
+    <section className="bloco conversa" aria-label={`Conversa com ${contactName(contact)}`}>
+      <div className="conversa-topo">
+        <div>
+          {showHeader ? <h1 className="t2">{contactName(contact)}</h1> : <h2 className="t3">WhatsApp +{contact.phone}</h2>}
+          <p className="ficha-dados">
+            <span className="num">+{contact.phone}</span>
+            <span>{STAGE_LABEL[contact.stage]}</span>
+            <span>{contact.consentAt ? 'Aceitou a política' : 'Sem aceite LGPD'}</span>
+            {showHeader && contact.customerId && <Link to={`/painel/clientes/${contact.customerId}`}>Ver ficha do cliente</Link>}
+          </p>
+        </div>
+        <div className="acoes">
+          {contact.needsHuman ? (
+            <button className="btn pequeno" onClick={() => run(() => api(`/whatsapp/contacts/${contactId}/handback`, { method: 'POST' }))}>
+              Devolver para a IA
+            </button>
+          ) : (
+            <button className="btn pequeno secundario" onClick={() => run(() => api(`/whatsapp/contacts/${contactId}/takeover`, { method: 'POST' }))}>
+              Assumir a conversa
+            </button>
+          )}
+        </div>
+      </div>
+      {contact.needsHuman && (
+        <p className="aviso" role="status">
+          Com a equipe{contact.handoffReason ? `: ${contact.handoffReason}` : ''}. A IA não responde até alguém devolver a conversa.
+        </p>
+      )}
+
+      <div className="conversa-mensagens">
+        {messages.length === 0 && <p className="vazio">Sem mensagens.</p>}
+        {messages.map((m) => (
+          <div key={m.id} className={`bolha bolha-${m.direction} bolha-${m.author}`}>
+            <p className="bolha-autor">
+              {m.author === 'equipe' && m.staffName ? m.staffName : AUTHOR_LABEL[m.author]} · <span className="num">{formatDateTime(m.createdAt)}</span>
+              {MSG_STATUS[m.status] && <span className="tag">{MSG_STATUS[m.status]}</span>}
+            </p>
+            {m.mediaUrl && (
+              <a href={mediaSrc(m.mediaUrl)} target="_blank" rel="noopener noreferrer">
+                <img className="bolha-foto" src={mediaSrc(m.mediaUrl)} alt="Foto enviada pelo cliente" loading="lazy" />
+              </a>
+            )}
+            {m.body && <p className="bolha-texto">{m.body}</p>}
+          </div>
+        ))}
+        <div ref={end} />
+      </div>
+
+      {contact.windowOpen ? (
+        <form className="conversa-resposta" onSubmit={reply}>
+          <label htmlFor={`resp-${contactId}`} className="sr-only">
+            Resposta da equipe
+          </label>
+          <textarea id={`resp-${contactId}`} value={text} onChange={(e) => setText(e.target.value)} placeholder="Escreva como sócia da Plantabem…" rows={3} maxLength={4000} />
+          <button className="btn pequeno" disabled={sending || !text.trim()}>
+            {sending ? 'Enviando…' : 'Enviar pelo WhatsApp'}
+          </button>
+        </form>
+      ) : (
+        <p className="apoio">Passaram 24 h desde a última mensagem do cliente: a Meta só deixa enviar um modelo aprovado agora.</p>
+      )}
+      {error && (
+        <p className="aviso" role="alert">
+          {error}
+        </p>
+      )}
+      {showHeader && !contact.customerId && (
+        <DeleteContact name={contactName(contact)} onDelete={() => run(async () => {
+          await api(`/whatsapp/contacts/${contactId}`, { method: 'DELETE' });
+          onDeleted?.();
+        })} />
+      )}
+    </section>
+  );
+}
+
+function DeleteContact({ name, onDelete }: { name: string; onDelete: () => void }) {
+  const [open, setOpen] = useState(false);
+  if (!open)
+    return (
+      <button className="link-btn" onClick={() => setOpen(true)}>
+        Apagar este contato e as fotos (pedido LGPD)
+      </button>
+    );
+  return (
+    <div className="inline-form">
+      <p>Apagar a conversa e as fotos de {name}? Não dá para desfazer.</p>
+      <button className="btn pequeno perigo" onClick={onDelete}>
+        Apagar para sempre
+      </button>
+      <button type="button" className="link-btn" onClick={() => setOpen(false)}>
+        Voltar
+      </button>
+    </div>
   );
 }

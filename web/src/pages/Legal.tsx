@@ -52,7 +52,7 @@ export function Privacy() {
 
         <h2 className="t3">O que guardamos</h2>
         <p>
-          Nome, WhatsApp, cidade e, se você informar, e-mail. O plano e o dia do aviso. Os dados das plantas: apelido, luz, tipo de vaso, se ficam dentro ou fora de casa e suas observações. Se você cadastrar, os nomes e as espécies dos seus pets. As fotos que você manda, as conversas com a IA e o histórico de cada planta (o que foi orientado e o que foi feito).
+          Nome, WhatsApp, cidade e, se você informar, e-mail. Se você usar “Continuar com o Google”, recebemos do Google só o seu nome, o e-mail confirmado e um identificador da conta, nada mais (nem senha, nem contatos). O plano e o dia do aviso. Os dados das plantas: apelido, luz, tipo de vaso, se ficam dentro ou fora de casa e suas observações. Se você cadastrar, os nomes e as espécies dos seus pets. As fotos que você manda, as conversas com a IA e o histórico de cada planta (o que foi orientado e o que foi feito).
         </p>
 
         <h2 className="t3">Para que usamos</h2>
