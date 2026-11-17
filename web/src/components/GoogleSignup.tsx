@@ -35,7 +35,7 @@ declare global {
 const GSI_SRC = 'https://accounts.google.com/gsi/client';
 let gsiPromise: Promise<Gsi> | null = null;
 
-function loadGsi(): Promise<Gsi> {
+export function loadGsi(): Promise<Gsi> {
   gsiPromise ??= new Promise<Gsi>((resolve, reject) => {
     if (window.google?.accounts) return resolve(window.google);
     const s = document.createElement('script');

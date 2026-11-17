@@ -14,9 +14,16 @@ export interface Deps {
   services: Services;
 }
 
+/** Cliente logado na área do cliente (`/minha-area`). */
+export interface CustomerUser {
+  id: number;
+  name: string;
+}
+
 export type AppEnv = {
   Variables: {
     staff: StaffUser;
+    customer: CustomerUser;
   };
 };
 

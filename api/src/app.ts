@@ -12,6 +12,7 @@ import { metricsRoutes } from './routes/metrics.ts';
 import { publicRoutes } from './routes/public.ts';
 import { conversationRoutes } from './routes/conversations.ts';
 import { recordRoutes } from './routes/records.ts';
+import { meRoutes } from './routes/me.ts';
 import { WEBHOOK_MAX_BYTES, whatsappWebhookRoutes } from './routes/whatsapp.ts';
 import { KeyedQueue } from './lib/queue.ts';
 import { mountStaticSite } from './lib/staticSite.ts';
@@ -78,6 +79,14 @@ export function createApp(opts: AppOptions) {
 
   app.route('/api', publicRoutes(deps, signupLimiter));
   app.route('/api/auth', authRoutes(deps, loginLimiter));
+  // Área do cliente: login por código no WhatsApp (ou Google) e sessão própria.
+  const customerLoginLimiter = rateLimit({
+    max: opts.limits?.login ?? 20,
+    windowMs,
+    trustProxy: config.trustProxy,
+    message: 'Muitas tentativas de entrar. Aguarde alguns minutos e tente de novo.',
+  });
+  app.route('/api/me', meRoutes(deps, customerLoginLimiter));
   // Autenticado pela assinatura da Meta, não pela sessão da equipe.
   app.route('/api/webhooks/whatsapp', whatsappWebhookRoutes(conversation));
 

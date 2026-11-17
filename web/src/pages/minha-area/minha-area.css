@@ -1,0 +1,529 @@
+/* Área do cliente: papel de folhinha, cantos retos, uma cor de marca (parede). */
+.ma {
+  min-height: 100vh;
+  background: var(--papel-2);
+  color: var(--tinta);
+}
+.ma__carregando {
+  padding: 64px 0;
+}
+/* O site de venda dá a cada `main > section` a altura da tela; aqui não. */
+.ma .ma__main > section,
+.ma .ma__main > article {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
+}
+.ma .ma__main > section h2.t3,
+.ma .ma__main section h2.t3 {
+  font-size: 20px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+/* topo */
+.ma__topo {
+  background: var(--papel);
+  box-shadow: inset 0 -1px 0 var(--linha);
+}
+.ma__topo-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 72px;
+  gap: 16px;
+}
+.ma__nav {
+  display: flex;
+  gap: 4px;
+}
+.ma__nav-link {
+  background: none;
+  border: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ma__nav-link[aria-current='page'] {
+  box-shadow: inset 0 -3px 0 var(--parede);
+}
+.ma__nav-link:hover {
+  background: var(--papel-2);
+}
+
+.ma__main {
+  padding-top: 32px;
+  padding-bottom: 80px;
+  display: grid;
+  gap: 32px;
+}
+.ma__aviso {
+  margin: 0;
+}
+
+/* boas-vindas */
+.ma__ola {
+  display: grid;
+  gap: 8px;
+}
+.ma__ola .aviso {
+  margin-top: 8px;
+}
+
+/* números do resumo */
+.ma__resumo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 1px;
+  background: var(--linha);
+  box-shadow: 0 0 0 1px var(--linha);
+}
+.ma__numero {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  background: var(--papel);
+  padding: 18px 20px 20px;
+}
+.ma__numero-rot {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--passado-tinta);
+}
+.ma__numero-val {
+  font-size: 44px;
+  font-weight: 900;
+  font-stretch: 62%;
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+}
+.ma__numero-val small {
+  font-size: 18px;
+  font-weight: 600;
+  font-stretch: 100%;
+  letter-spacing: 0;
+  color: var(--passado-tinta);
+}
+.ma__numero-nota {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--passado-tinta);
+}
+.ma__numero-nota--alerta {
+  color: var(--domingo);
+}
+
+.ma__alerta {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--papel);
+  box-shadow: inset 4px 0 0 var(--domingo), 0 0 0 1px var(--linha);
+  font-weight: 500;
+}
+.ma__alerta svg {
+  flex: none;
+  color: var(--domingo);
+  margin-top: 2px;
+}
+
+/* seções */
+.ma__secao {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+.ma__secao-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.ma__vazio {
+  color: var(--passado-tinta);
+  margin: 0;
+}
+.ma__duas {
+  display: grid;
+  gap: 32px;
+}
+@media (min-width: 860px) {
+  .ma__duas {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* cartões de planta */
+.ma__plantas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 12px;
+}
+.ma__plantas > li {
+  display: grid;
+}
+.ma__planta {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 14px;
+  align-items: start;
+  text-align: left;
+  width: 100%;
+  padding: 14px;
+  border: 0;
+  background: var(--papel);
+  box-shadow: 0 0 0 1px var(--linha);
+  cursor: pointer;
+  transition: box-shadow 160ms var(--ease);
+}
+.ma__planta:hover {
+  box-shadow: 0 0 0 2px var(--parede);
+}
+.ma__planta:focus-visible {
+  outline: 3px solid var(--chuva);
+  outline-offset: 2px;
+}
+.ma__planta-foto {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  background: var(--papel-2);
+}
+.ma__planta-foto img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ma__planta-foto--grande {
+  width: 112px;
+  height: 112px;
+}
+.ma__planta-txt {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.ma__planta-nome {
+  font-size: 18px;
+  line-height: 1.2;
+}
+.ma__planta-meta,
+.ma__planta-ultimo {
+  font-size: 14px;
+  color: var(--passado-tinta);
+  overflow-wrap: anywhere;
+}
+.ma__planta-selos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+.ma__planta--nova {
+  grid-template-columns: 72px 1fr;
+  align-items: center;
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--linha-forte);
+}
+.ma__planta--nova:hover {
+  box-shadow: inset 0 0 0 2px var(--parede);
+}
+.ma__mais {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  font-size: 40px;
+  font-weight: 300;
+  color: var(--parede);
+}
+.ma__cheio {
+  padding: 14px;
+  box-shadow: inset 0 0 0 1px var(--linha);
+  align-self: stretch;
+}
+
+/* cuidados */
+.ma__lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+  background: var(--linha);
+  box-shadow: 0 0 0 1px var(--linha);
+}
+.ma__cuidado {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  background: var(--papel);
+}
+.ma__cuidado svg {
+  color: var(--chuva);
+}
+.ma__cuidado-txt {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ma__cuidado-txt > span {
+  font-size: 14px;
+  color: var(--passado-tinta);
+}
+.ma__cuidado--atrasado .ma__cuidado-txt > span:first-of-type {
+  color: var(--domingo);
+  font-weight: 600;
+}
+
+/* linha do tempo */
+.ma__linha,
+.ma__historico {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+.ma__linha li,
+.ma__historico li {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 12px;
+  padding: 10px 0;
+  box-shadow: inset 0 -1px 0 var(--linha);
+}
+.ma__linha-data {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--passado-tinta);
+}
+.ma__historico p {
+  margin: 6px 0 0;
+}
+.ma__historico-selo {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.ma__historico-fonte {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--passado-tinta);
+}
+
+.ma__pets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.ma__pet {
+  padding: 8px 12px;
+  background: var(--papel);
+  box-shadow: 0 0 0 1px var(--linha);
+  font-weight: 600;
+}
+.ma__pet small {
+  font-weight: 400;
+  color: var(--passado-tinta);
+  margin-left: 4px;
+}
+
+/* ficha da planta */
+.ma__ficha,
+.ma__nova {
+  display: grid;
+  gap: 24px;
+  max-width: 820px;
+}
+.ma__voltar {
+  justify-self: start;
+}
+.ma__ficha-topo {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 20px;
+  align-items: center;
+}
+.ma__ficha-topo .t1 {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.ma__ficha-topo .apoio {
+  margin: 0 0 10px;
+}
+.ma__dados {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 1px;
+  margin: 0;
+  background: var(--linha);
+  box-shadow: 0 0 0 1px var(--linha);
+}
+.ma__dados > div {
+  background: var(--papel);
+  padding: 12px 14px;
+}
+.ma__dados dt {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--passado-tinta);
+}
+.ma__dados dd {
+  margin: 4px 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ma__ficha > .btn {
+  justify-self: start;
+}
+.ma__fotos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+.ma__fotos img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.ma__fotos span {
+  font-size: 13px;
+  color: var(--passado-tinta);
+}
+
+/* formulário de planta */
+.ma__plant-form {
+  display: grid;
+  gap: 20px;
+  padding: 20px;
+  background: var(--papel);
+  box-shadow: 0 0 0 1px var(--linha);
+}
+.ma__plant-form fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.ma__plant-form legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+.ma__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* login */
+.ma--login {
+  display: grid;
+  align-items: start;
+}
+.ma__login {
+  display: grid;
+  justify-items: center;
+  gap: 28px;
+  padding-top: clamp(32px, 8vh, 96px);
+  padding-bottom: 64px;
+}
+.ma__login-card {
+  width: 100%;
+  max-width: 440px;
+  display: grid;
+  gap: 16px;
+  padding: clamp(20px, 4vw, 32px);
+  background: var(--papel);
+  box-shadow: 0 0 0 1px var(--linha), inset 0 6px 0 var(--parede);
+}
+.ma__login-card .t2,
+.ma__login-card .apoio {
+  margin: 0;
+}
+.ma__form {
+  display: grid;
+  gap: 16px;
+}
+.ma__form .btn {
+  width: 100%;
+}
+.ma__info {
+  margin: 0;
+  font-size: 15px;
+}
+.ma__codigo {
+  font-size: 28px !important;
+  letter-spacing: 0.3em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.ma__outras {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+}
+.ma__google {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+}
+.ma__ou {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--passado-tinta);
+}
+.ma__ou::before,
+.ma__ou::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--linha);
+}
+.ma__rodape-login {
+  margin: 0;
+  text-align: center;
+}
+
+@media (max-width: 520px) {
+  .ma__ficha-topo {
+    grid-template-columns: 1fr;
+  }
+  .ma__cuidado {
+    grid-template-columns: 24px 1fr;
+  }
+  .ma__cuidado .btn {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .ma__linha li,
+  .ma__historico li {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
