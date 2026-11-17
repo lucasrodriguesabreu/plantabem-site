@@ -53,7 +53,7 @@ function loadGsi(): Promise<Gsi> {
 
 let clientIdCache: string | null = null;
 
-export function GoogleSignup({ onLinked }: { onLinked: (link: GoogleLink) => void }) {
+export function GoogleSignup({ onLinked, orText = 'ou preencha' }: { onLinked: (link: GoogleLink) => void; orText?: string }) {
   const [clientId, setClientId] = useState<string | null>(clientIdCache);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -124,7 +124,7 @@ export function GoogleSignup({ onLinked }: { onLinked: (link: GoogleLink) => voi
         </p>
       )}
       <p className="google-cadastro__ou" aria-hidden="true">
-        <span>ou preencha</span>
+        <span>{orText}</span>
       </p>
     </div>
   );
