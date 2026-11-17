@@ -44,11 +44,12 @@ Configuração em **Implantações → Configurações e reimplantação**:
 
 | Campo | Valor |
 |---|---|
-| Configuração predefinida | Express |
+| Configuração predefinida | Other |
 | Versão do Node | 24.x |
-| Diretório raiz | `/` (raiz do repositório) |
-| Comando de construção | `npm run build` (constrói `web/` e `api/`) |
-| Arquivo de entrada | `server.js` |
+| Diretório raiz | `api` (o painel não deixa escolher a raiz do repositório) |
+| Comando de construção | `npm run build` (compila a API e constrói `../web`; falha se não achar `web/`) |
+| Diretório de saída | vazio |
+| Arquivo de entrada | `server.js` (ou seja, `api/server.js`) |
 
 Variáveis de ambiente (as da API estão em `api/.env.example` e `api/README.md`):
 
@@ -62,7 +63,7 @@ Variáveis de ambiente (as da API estão em `api/.env.example` e `api/README.md`
 
 O banco e as fotos ficam em `~/plantabem-data` (pasta pessoal da conta), fora das
 pastas de versão que cada deploy cria; mude com `DATA_DIR`. Para testar como na
-Hostinger: `npm install && npm run build && PORT=8899 node server.js`.
+Hostinger: `cd api && npm install && npm run build && PORT=8899 node server.js`.
 
 ## Regenerar a marca
 
