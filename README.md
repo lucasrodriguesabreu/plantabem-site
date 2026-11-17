@@ -33,7 +33,36 @@ O Vite encaminha `/api` para a API local. O painel fica em http://localhost:5173
 
 - **WhatsApp:** quando houver número, preencha `WHATSAPP_NUMBER` em `api/.env` (só dígitos, com 55 e DDD). O site passa a mostrar o botão "Abrir o WhatsApp". A integração automática entra em `api/src/services/whatsapp.ts`.
 - **Pagamento:** quando houver o link de cobrança recorrente, preencha `PAYMENT_LINK`. A integração com o intermediador entra em `api/src/services/payment.ts`. Até lá, a equipe ativa e renova clientes pelo painel.
-- **Hospedagem e domínio:** não configurados. Para produção, sirva `web/dist` e a API no mesmo domínio (ex.: `/api`), por causa do cookie de sessão.
+
+## Produção (Hostinger)
+
+Site e API rodam juntos num único Web app Node.js da Hostinger, ligado a este
+repositório (branch `master`, implantação automática a cada push). A API serve o
+site construído: `plantabem.com.br/api/...` é a API e todo o resto é o site.
+
+Configuração em **Implantações → Configurações e reimplantação**:
+
+| Campo | Valor |
+|---|---|
+| Configuração predefinida | Express |
+| Versão do Node | 24.x |
+| Diretório raiz | `/` (raiz do repositório) |
+| Comando de construção | `npm run build` (constrói `web/` e `api/`) |
+| Arquivo de entrada | `server.js` |
+
+Variáveis de ambiente (as da API estão em `api/.env.example` e `api/README.md`):
+
+| Variável | Valor |
+|---|---|
+| `WEB_ORIGIN`, `SITE_URL` | `https://plantabem.com.br` |
+| `TRUST_PROXY` | `1` |
+| `SIGNUP_TICKET_SECRET` | texto longo e aleatório |
+| `STAFF_EMAIL`, `STAFF_PASSWORD`, `STAFF_NAME` | só no primeiro deploy: criam o primeiro usuário da equipe se não houver nenhum. Apague `STAFF_PASSWORD` depois |
+| `WHATSAPP_*`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_ID` | quando houver as contas (sem elas, os recursos ficam desligados) |
+
+O banco e as fotos ficam em `~/plantabem-data` (pasta pessoal da conta), fora das
+pastas de versão que cada deploy cria; mude com `DATA_DIR`. Para testar como na
+Hostinger: `npm install && npm run build && PORT=8899 node server.js`.
 
 ## Regenerar a marca
 

@@ -35,6 +35,8 @@ export interface Config {
   anthropicApiKey: string;
   /** Client id OAuth do Google (tipo "Aplicativo da Web"). Vazio = sem botão do Google. */
   googleClientId: string;
+  /** Pasta do site construído (web/dist). Preenchida, a API também serve o site. */
+  staticDir: string;
   /** Assina o comprovante do Google entre a conferência do token e o envio do cadastro. */
   signupTicketSecret: string;
   /** Cotação usada para mostrar o custo da IA em reais nas métricas. */
@@ -63,6 +65,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     anthropicApiKey: (env.ANTHROPIC_API_KEY ?? '').trim(),
     googleClientId: (env.GOOGLE_CLIENT_ID ?? '').trim(),
+    staticDir: (env.STATIC_DIR ?? '').trim(),
     // Sem a variável, um segredo novo a cada início: comprovantes em aberto deixam de valer ao reiniciar.
     signupTicketSecret: (env.SIGNUP_TICKET_SECRET ?? '').trim() || crypto.randomBytes(32).toString('hex'),
     usdBrl: Number(env.USD_BRL) || 5.5,
