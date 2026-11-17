@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# cópia do site construído (npm run build)
+public/
 data/
 .env
 .env.*

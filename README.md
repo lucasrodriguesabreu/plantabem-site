@@ -51,6 +51,10 @@ Configuração em **Implantações → Configurações e reimplantação**:
 | Diretório de saída | vazio |
 | Arquivo de entrada | `server.js` (ou seja, `api/server.js`) |
 
+A Hostinger publica só a pasta `api/` e carrega a entrada com `require()` (LiteSpeed):
+por isso o build copia o site para `api/public` e o `api/server.js` não usa `await`
+no nível de cima.
+
 Variáveis de ambiente (as da API estão em `api/.env.example` e `api/README.md`):
 
 | Variável | Valor |
