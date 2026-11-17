@@ -70,6 +70,8 @@ esse arquivo (com o servidor parado, ou usando `sqlite3 .backup`).
 | `SITE_URL` | `WEB_ORIGIN` | Endereço público do site, usado no link da política de privacidade enviado pelo WhatsApp |
 | `MEDIA_DIR` | `api/data/media` | Onde ficam as fotos recebidas |
 | `USD_BRL` | `5.5` | Cotação para mostrar o custo da IA em reais nas métricas |
+| `GOOGLE_CLIENT_ID` | vazio | Client id OAuth do Google (tipo "Aplicativo da Web"). Sem ele, o botão "Continuar com o Google" não aparece |
+| `SIGNUP_TICKET_SECRET` | aleatório a cada início | Assina o comprovante do Google entre o clique no botão e o envio do cadastro. Defina em produção para o comprovante sobreviver a um reinício |
 
 Nenhuma senha ou chave vai para o repositório: `.env` está no `.gitignore`.
 
@@ -161,6 +163,39 @@ das conversas), troquem o `WHATSAPP_PHONE_NUMBER_ID` e deixem o app no modo ativ
 (pede a URL da política de privacidade do site). `WHATSAPP_NUMBER` continua sendo o
 número mostrado no site (`wa.me`).
 
+## Cadastro com o Google
+
+No passo "Você" do `/cadastro`, o botão oficial "Continuar com o Google"
+(Google Identity Services) traz o nome e o e-mail confirmados; o cliente segue
+as etapas de sempre. Não há senha nem login de cliente: a conta Google fica
+ligada ao cadastro (`customers.google_sub`, `email_verified_at`) para um login
+futuro. O cadastro só com e-mail continua igual.
+
+1. O site carrega o botão com o `googleClientId` de `GET /api/config`.
+2. O Google devolve um ID token; o site manda para `POST /api/signup/google`
+   `{ credential }`. A API confere o token (assinatura, emissor, validade e o
+   client id) com a `google-auth-library` e exige e-mail confirmado. Resposta:
+   `{ name, email, picture, ticket }`. 409 `google_ja_cadastrado` se a conta já tem
+   cadastro em andamento.
+3. O `/api/signup` recebe `googleTicket`: o e-mail gravado passa a ser o da conta
+   Google. O comprovante vale 6 h; vencido ou adulterado → 400 `google_expirado`.
+
+**Configurar no Google Cloud:**
+
+1. Em [console.cloud.google.com](https://console.cloud.google.com), crie (ou escolha)
+   um projeto da Plantabem.
+2. **APIs e serviços → Tela de consentimento OAuth** (Google Auth Platform): tipo
+   **Externo**, nome "Plantabem", e-mail de suporte, logo, links da página inicial e da
+   política de privacidade (`/privacidade`) e o domínio `plantabem.com.br`. Escopos:
+   só os básicos (`openid`, `email`, `profile`), que não pedem verificação do Google.
+   Publique o app (em "Teste" só os usuários de teste conseguem entrar).
+3. **Credenciais → Criar credenciais → ID do cliente OAuth → Aplicativo da Web.**
+   Em **Origens JavaScript autorizadas**, coloque `https://plantabem.com.br` (e
+   `https://www.plantabem.com.br`, se usar) e, para desenvolvimento,
+   `http://localhost` e `http://localhost:5173`. O botão não precisa de URI de
+   redirecionamento.
+4. Copie o **ID do cliente** para `GOOGLE_CLIENT_ID` e reinicie a API.
+
 ## Pagamento (ainda não ligado)
 
 `src/services/payment.ts` — interface `PaymentService`; a atual
@@ -194,9 +229,10 @@ Datas de negócio em `AAAA-MM-DD` no fuso de São Paulo; carimbos de data/hora e
 | Método | Rota | Descrição |
 | --- | --- | --- |
 | GET | `/api/health` | `{ ok: true }` |
-| GET | `/api/config` | `{ paymentLink, whatsappNumber }` (vazios se não configurados) |
+| GET | `/api/config` | `{ paymentLink, whatsappNumber, googleClientId }` (vazios se não configurados) |
 | GET | `/api/plans` | Tabela de planos (ver abaixo) |
-| POST | `/api/signup` | Cadastro (limite: 10 por IP a cada 15 min) |
+| POST | `/api/signup` | Cadastro (limite: 10 por IP a cada 15 min). Aceita `googleTicket` (ver "Cadastro com o Google") |
+| POST | `/api/signup/google` | `{ credential }` (ID token do botão do Google) → `{ name, email, picture, ticket }` (mesmo limite) |
 
 `GET /api/plans`:
 

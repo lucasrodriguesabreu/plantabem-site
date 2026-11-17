@@ -10,6 +10,7 @@ import { MIGRATIONS, openDb, run, type DB } from '../src/db.ts';
 import { addDays, todayISO } from '../src/lib/dates.ts';
 import { hashPassword } from '../src/lib/password.ts';
 import { NoopAssistant } from '../src/services/assistant.ts';
+import { DisabledGoogleAuth } from '../src/services/google.ts';
 import { NoopWhatsAppService } from '../src/services/whatsapp.ts';
 
 const ORIGIN = 'http://localhost:5173';
@@ -19,6 +20,7 @@ const silentServices = {
   whatsapp: new NoopWhatsAppService({ quiet: true }),
   payment: { createCheckout: async () => ({ url: 'https://pagamento.exemplo/teste' }) },
   assistant: new NoopAssistant(),
+  google: new DisabledGoogleAuth(),
 };
 
 function setup(limits?: { signup?: number; login?: number }) {
@@ -98,14 +100,14 @@ describe('rotas públicas', () => {
 
   test('GET /api/config devolve link de pagamento e WhatsApp', async () => {
     const { json } = await req(app, 'GET', '/api/config');
-    assert.deepEqual(json, { paymentLink: 'https://pagamento.exemplo/teste', whatsappNumber: '11999990000' });
+    assert.deepEqual(json, { paymentLink: 'https://pagamento.exemplo/teste', whatsappNumber: '11999990000', googleClientId: '' });
   });
 
   test('GET /api/config devolve vazios sem variáveis de ambiente', async () => {
     const config = { ...loadConfig({}), dbPath: ':memory:' };
     const bare = createApp({ db: openDb(':memory:'), config, services: silentServices });
     const { json } = await req(bare, 'GET', '/api/config');
-    assert.deepEqual(json, { paymentLink: '', whatsappNumber: '' });
+    assert.deepEqual(json, { paymentLink: '', whatsappNumber: '', googleClientId: '' });
   });
 
   test('signup válido grava cliente, pets e plantas', async () => {

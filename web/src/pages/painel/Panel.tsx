@@ -452,7 +452,8 @@ function CustomerPage() {
               {formatWhatsapp(c.whatsapp)}
             </a>
             <span>{c.city}</span>
-            {c.email && <span>{c.email}</span>}
+            {c.email && <span>{c.email}{c.googleLinked ? ' (confirmado pelo Google)' : ''}</span>}
+            {c.source === 'whatsapp' && <span>Cadastro pelo WhatsApp</span>}
             <span>Cadastro em {formatDate(c.createdAt)}</span>
           </p>
         </div>

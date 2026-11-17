@@ -225,3 +225,49 @@ fieldset.campo legend {
   .planos-opcoes { grid-template-columns: 1fr; }
   .etapas { font-size: 12px; }
 }
+
+/* Cadastro com o Google: o botão é o oficial (Google Identity Services). */
+.google-cadastro {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  max-width: 420px;
+}
+.google-cadastro__botao {
+  width: 100%;
+  max-width: 360px;
+  min-height: 44px;
+}
+.google-cadastro__ou {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 15px;
+  color: #4a4b46;
+}
+.google-cadastro__ou::before,
+.google-cadastro__ou::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--linha-forte);
+}
+.google-ligado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  background: var(--papel-2);
+  box-shadow: inset 0 0 0 1px var(--linha);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.google-ligado svg {
+  flex: none;
+}
+.google-ligado span {
+  flex: 1 1 0;
+  min-width: 12em;
+}

@@ -11,6 +11,7 @@ import { hashPassword } from '../src/lib/password.ts';
 import { KeyedQueue } from '../src/lib/queue.ts';
 import type { Assistant, AssistantResult, AssistantTurn } from '../src/services/assistant.ts';
 import { TOOL_DEFINITIONS, createToolExecutor, type ToolExecutor } from '../src/services/assistantTools.ts';
+import { DisabledGoogleAuth } from '../src/services/google.ts';
 import { NoopWhatsAppService } from '../src/services/whatsapp.ts';
 
 const SECRET = 'segredo-do-app';
@@ -67,6 +68,7 @@ function setup() {
     whatsapp,
     assistant,
     payment: { createCheckout: async () => ({ url: 'https://pagamento.exemplo/teste' }) },
+    google: new DisabledGoogleAuth(),
   };
   const app = createApp({ db, config, services, queue });
   return { db, app, whatsapp, assistant, queue, mediaDir, services };

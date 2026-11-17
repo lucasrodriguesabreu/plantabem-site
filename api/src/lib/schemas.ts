@@ -68,6 +68,8 @@ export const signupInput = z
     plan: z.enum(PLANS, { error: 'Plano inválido (vaso, varanda ou jardim).' }),
     cycle: z.enum(CYCLES, { error: 'Ciclo inválido (mensal ou anual).' }),
     noticeDay: z.enum(WEEKDAYS, { error: 'Dia do aviso inválido (seg, ter, qua, qui, sex, sab ou dom).' }),
+    /** Comprovante de `POST /api/signup/google`: o e-mail passa a ser o da conta Google, já confirmado. */
+    googleTicket: z.string().max(2000).nullish(),
   })
   .superRefine((v, ctx) => {
     const plan = PLAN_TABLE[v.plan];

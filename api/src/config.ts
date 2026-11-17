@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,6 +33,10 @@ export interface Config {
     graphVersion: string;
   };
   anthropicApiKey: string;
+  /** Client id OAuth do Google (tipo "Aplicativo da Web"). Vazio = sem botão do Google. */
+  googleClientId: string;
+  /** Assina o comprovante do Google entre a conferência do token e o envio do cadastro. */
+  signupTicketSecret: string;
   /** Cotação usada para mostrar o custo da IA em reais nas métricas. */
   usdBrl: number;
 }
@@ -57,6 +62,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       graphVersion: (env.WHATSAPP_GRAPH_VERSION ?? 'v23.0').trim(),
     },
     anthropicApiKey: (env.ANTHROPIC_API_KEY ?? '').trim(),
+    googleClientId: (env.GOOGLE_CLIENT_ID ?? '').trim(),
+    // Sem a variável, um segredo novo a cada início: comprovantes em aberto deixam de valer ao reiniciar.
+    signupTicketSecret: (env.SIGNUP_TICKET_SECRET ?? '').trim() || crypto.randomBytes(32).toString('hex'),
     usdBrl: Number(env.USD_BRL) || 5.5,
   };
 }

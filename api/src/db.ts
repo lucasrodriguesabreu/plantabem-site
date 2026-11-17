@@ -188,6 +188,12 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE plants ADD COLUMN location TEXT;
   ALTER TABLE customers ADD COLUMN source TEXT NOT NULL DEFAULT 'site' CHECK (source IN ('site', 'whatsapp'));
   `,
+  // v4: cadastro com o Google (o Google preenche nome e e-mail confirmados).
+  `
+  ALTER TABLE customers ADD COLUMN google_sub TEXT;
+  ALTER TABLE customers ADD COLUMN email_verified_at TEXT;
+  CREATE INDEX idx_customers_google_sub ON customers(google_sub);
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

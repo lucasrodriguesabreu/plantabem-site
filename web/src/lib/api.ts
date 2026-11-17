@@ -46,6 +46,8 @@ export type ReminderType = 'rega' | 'adubacao' | 'revisao';
 export interface Config {
   paymentLink: string;
   whatsappNumber: string;
+  /** Client id do Google; vazio = sem botão "Continuar com o Google". */
+  googleClientId?: string;
 }
 export interface Customer {
   id: number;
@@ -60,6 +62,8 @@ export interface Customer {
   cancelReason: string | null;
   createdAt: string;
   lgpdConsentAt: string | null;
+  source?: 'site' | 'whatsapp';
+  googleLinked?: boolean;
 }
 export interface CustomerRow extends Customer {
   plantCount: number;

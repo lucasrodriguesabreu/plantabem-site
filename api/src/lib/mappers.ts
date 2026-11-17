@@ -3,6 +3,7 @@
 export const CUSTOMER_COLS = `
   c.id, c.name, c.whatsapp, c.email, c.city, c.status,
   c.plan, c.cycle, c.notice_day AS noticeDay, c.source,
+  (c.google_sub IS NOT NULL) AS googleLinked, c.email_verified_at AS emailVerifiedAt,
   c.start_date AS startDate, c.renewal_date AS renewalDate, c.months_paid AS monthsPaid,
   c.cancel_reason AS cancelReason, c.cancelled_at AS cancelledAt,
   c.lgpd_consent AS lgpdConsent, c.lgpd_consent_at AS lgpdConsentAt,
@@ -23,8 +24,8 @@ export const INTERACTION_COLS = `
   i.staff_name AS staffName, i.created_at AS createdAt`;
 
 /** node:sqlite devolve objetos sem protótipo e 0/1 para booleanos; normaliza para JSON. */
-export function customerOut<T extends { lgpdConsent?: unknown }>(row: T) {
-  return { ...row, lgpdConsent: row.lgpdConsent === 1 };
+export function customerOut<T extends { lgpdConsent?: unknown; googleLinked?: unknown }>(row: T) {
+  return { ...row, lgpdConsent: row.lgpdConsent === 1, googleLinked: row.googleLinked === 1 };
 }
 
 export const plain = <T extends object>(row: T): T => ({ ...row });
