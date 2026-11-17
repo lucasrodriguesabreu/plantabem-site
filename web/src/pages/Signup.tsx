@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon, LIGHT_LABEL, PlantMark } from '../brand/Brand';
 import { api, ApiError, type Environment, type Light, type PetSpecies } from '../lib/api';
 import { PLANS, WEEKDAYS, perMonth, planById, reais, type Cycle, type PlanId, type Weekday } from '../lib/plans';
+import { WhatsAppAlternativa } from '../components/WhatsAppAlternativa';
 import './signup.css';
 
 interface PetDraft {
@@ -232,6 +233,7 @@ export function Signup() {
               Escolha o plano pelo número de plantas
             </h1>
             <p className="medida">Todos os planos têm os mesmos recursos. Se depois precisar de mais plantas, é só subir de faixa.</p>
+            <WhatsAppAlternativa />
             <fieldset className="campo">
               <legend className="rotulo">Plano</legend>
               <div className="planos-opcoes">

@@ -28,7 +28,7 @@ export function Home() {
 
 /* ---------- 1. hero: a folhinha e o destacável ---------- */
 function Hero() {
-  const action = useMainAction();
+  const action = useMainAction('hero');
   return (
     <section className="hero chao--parede" data-enter aria-labelledby="hero-h" style={{ ['--h' as string]: 1, ['--hm' as string]: 1 }}>
       <div className="wrap">

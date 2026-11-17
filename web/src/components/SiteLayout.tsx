@@ -17,7 +17,7 @@ export function SiteLayout() {
   const { pathname } = useLocation();
   const home = pathname === '/';
   const inSignup = pathname.startsWith('/cadastro');
-  const action = useMainAction();
+  const action = useMainAction('topo');
   const [open, setOpen] = useState(false);
 
   useEffect(() => setOpen(false), [pathname]);
@@ -46,7 +46,7 @@ export function SiteLayout() {
           )}
           {!inSignup && (
             <div className="nav__actions">
-              <ActionLink action={action} className="btn btn--primary" />
+              <ActionLink action={action} className="btn btn--primary btn--teste" />
             </div>
           )}
           {!inSignup && (
@@ -67,7 +67,7 @@ export function SiteLayout() {
 }
 
 function Footer({ home }: { home: boolean }) {
-  const action = useMainAction();
+  const action = useMainAction('fim');
   return (
     <footer className={home ? 'closing' : 'rodape'}>
       <div className="wrap">

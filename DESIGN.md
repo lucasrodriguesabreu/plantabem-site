@@ -288,3 +288,7 @@ Folha de papel com uma fileira vertical de furos à esquerda, onde a parede apar
 - **Don't** usar o vermelho para erro de formulário, decoração ou toxicidade.
 - **Don't** usar o azul para links, estados ou erros; além da previsão, ele só faz o anel de foco.
 - **Don't** condensar texto corrido ou títulos; a largura 62% é dos numerais.
+
+## Teste grátis pelo WhatsApp
+
+A ação principal do site é o teste grátis pelo WhatsApp: botão "Teste grátis" no topo (também no celular, ao lado do menu), no destacável do hero e no cupom do fechamento, com a mesma redação nos três. O botão usa o padrão de `.btn--primary` (parede verde, texto branco, cantos retos) com o glifo oficial do WhatsApp em `web/src/brand/WhatsAppGlyph.tsx`. O glifo é marca da Meta: fica fora do conjunto de ícones da Plantabem, sempre em uma cor (a do texto) e sem redesenho. No computador, o clique abre um destacável com QR code para continuar no celular; no celular, abre a conversa com a mensagem pronta. Sem `WHATSAPP_NUMBER` configurado na API, os três botões voltam para "Cadastrar minhas plantas" e levam ao cadastro.

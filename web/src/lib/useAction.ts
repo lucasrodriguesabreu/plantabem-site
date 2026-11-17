@@ -2,20 +2,27 @@ import { useEffect, useState } from 'react';
 import { api, type Config } from './api';
 
 /**
- * A ação principal da página, com uma só redação em todo lugar.
- * Com o número oficial do WhatsApp configurado na API: abre a conversa para o
- * diagnóstico grátis. Sem número (antes da verificação): leva ao cadastro.
+ * A ação principal da página: o teste grátis pelo WhatsApp, com uma só redação
+ * em todo lugar (topo, hero e fechamento).
+ *
+ * Com o número oficial configurado na API (`WHATSAPP_NUMBER`), abre a conversa
+ * com uma mensagem pronta; a origem vai no fim do texto para a API saber de
+ * onde o contato veio. Sem número (antes da verificação da Meta), o teste grátis
+ * ainda não existe, então a ação leva ao cadastro pelo site.
  */
+export type Origem = 'topo' | 'hero' | 'fim';
+
 export interface MainAction {
   label: string;
   href: string;
   external: boolean;
+  /** true quando a ação abre o WhatsApp (mostra o glifo e, no computador, o QR code). */
+  whatsapp: boolean;
 }
 
-const MSG = 'Oi! Quero o diagnóstico grátis da minha planta.';
 let cache: Config | null = null;
 
-export function useMainAction(): MainAction {
+function useConfig() {
   const [config, setConfig] = useState<Config | null>(cache);
   useEffect(() => {
     if (cache) return;
@@ -26,9 +33,21 @@ export function useMainAction(): MainAction {
       })
       .catch(() => {});
   }, []);
+  return config;
+}
+
+export function whatsappLink(number: string, origem: Origem) {
+  const digits = number.replace(/\D/g, '');
+  const full = digits.startsWith('55') ? digits : `55${digits}`;
+  const text = `Oi! Quero o teste grátis da Plantabem. (site-${origem})`;
+  return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
+}
+
+export function useMainAction(origem: Origem = 'hero'): MainAction {
+  const config = useConfig();
   const number = config?.whatsappNumber?.replace(/\D/g, '');
   if (number) {
-    return { label: 'Mandar foto no WhatsApp', href: `https://wa.me/${number.startsWith('55') ? number : `55${number}`}?text=${encodeURIComponent(MSG)}`, external: true };
+    return { label: 'Teste grátis', href: whatsappLink(number, origem), external: true, whatsapp: true };
   }
-  return { label: 'Cadastrar minhas plantas', href: '/cadastro', external: false };
+  return { label: 'Cadastrar minhas plantas', href: '/cadastro', external: false, whatsapp: false };
 }
