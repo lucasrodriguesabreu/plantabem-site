@@ -64,6 +64,7 @@ export interface Customer {
   lgpdConsentAt: string | null;
   source?: 'site' | 'whatsapp';
   googleLinked?: boolean;
+  plan?: 'vaso' | 'varanda' | 'jardim';
 }
 export interface CustomerRow extends Customer {
   plantCount: number;

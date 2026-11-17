@@ -92,6 +92,9 @@ function Footer({ home }: { home: boolean }) {
             <a className="nav__link" href="/#perguntas">
               Perguntas
             </a>
+            <Link className="nav__link" to="/minha-area">
+              Minha área
+            </Link>
             <Link className="nav__link" to="/termos">
               Termos de uso
             </Link>

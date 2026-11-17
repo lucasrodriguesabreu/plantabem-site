@@ -25,6 +25,7 @@ import {
   type WaMessage,
   type WeekReminder,
 } from '../../lib/api';
+import { planById } from '../../lib/plans';
 import './panel.css';
 
 // ---------- sessão ----------
@@ -535,13 +536,18 @@ function CustomerPage() {
 
       <section className="bloco" aria-labelledby="plantas">
         <h2 id="plantas" className="t3">
-          Plantas ({data.plants.length} de 5)
+          Plantas ({data.plants.length} de {planById(c.plan ?? 'vaso').maxPlants}, plano {planById(c.plan ?? 'vaso').name})
         </h2>
         <div className="plantas-painel">
           {data.plants.map((p) => (
             <PlantEditor key={p.id} plant={p} onChange={reload} />
           ))}
         </div>
+        {data.plants.length < planById(c.plan ?? 'vaso').maxPlants ? (
+          <AddPlantForm customerId={c.id} onSaved={reload} />
+        ) : (
+          <p className="apoio">O plano está completo. Para cadastrar mais plantas, mude o cliente para um plano maior.</p>
+        )}
       </section>
 
       <section className="bloco" aria-labelledby="atend">
@@ -795,6 +801,116 @@ function PlantEditor({ plant, onChange }: { plant: Plant; onChange: () => void }
         <p className="apoio">Estado atual: {TOX_LABEL[plant.toxicity]}</p>
       </div>
     </article>
+  );
+}
+
+const POT_OPTIONS = ['Plástico', 'Barro', 'Cerâmica esmaltada', 'Cimento', 'Autoirrigável', 'Cachepô sem furo', 'Outro'];
+
+/** A equipe cadastra a planta que o cliente mandou pelo WhatsApp (ou pediu por telefone). */
+function AddPlantForm({ customerId, onSaved }: { customerId: number; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [nickname, setNickname] = useState('');
+  const [species, setSpecies] = useState('');
+  const [light, setLight] = useState('');
+  const [environment, setEnvironment] = useState('');
+  const [potType, setPotType] = useState('');
+  const [toxicity, setToxicity] = useState<Toxicity>('incerta');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  if (!open) {
+    return (
+      <button type="button" className="btn pequeno" onClick={() => setOpen(true)}>
+        Adicionar planta
+      </button>
+    );
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      await api(`/customers/${customerId}/plants`, {
+        method: 'POST',
+        json: { nickname, species: species || null, light, environment, potType, toxicity },
+      });
+      setNickname('');
+      setSpecies('');
+      setLight('');
+      setEnvironment('');
+      setPotType('');
+      setToxicity('incerta');
+      setOpen(false);
+      onSaved();
+    } catch (ex) {
+      setError((ex as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="atend-form" onSubmit={submit} aria-label="Adicionar planta">
+      <div className="campo">
+        <label htmlFor="np-apelido">Apelido</label>
+        <input id="np-apelido" value={nickname} maxLength={60} onChange={(e) => setNickname(e.target.value)} placeholder="costela da sala" required />
+      </div>
+      <div className="campo">
+        <label htmlFor="np-especie">Espécie (se já souber)</label>
+        <input id="np-especie" value={species} maxLength={120} onChange={(e) => setSpecies(e.target.value)} placeholder="Monstera deliciosa" />
+      </div>
+      <div className="campo">
+        <label htmlFor="np-luz">Luz</label>
+        <select id="np-luz" value={light} onChange={(e) => setLight(e.target.value)} required>
+          <option value="">Escolha</option>
+          {Object.entries(LIGHT_LABEL).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="campo">
+        <label htmlFor="np-amb">Ambiente</label>
+        <select id="np-amb" value={environment} onChange={(e) => setEnvironment(e.target.value)} required>
+          <option value="">Escolha</option>
+          {Object.entries(ENV_LABEL).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="campo">
+        <label htmlFor="np-vaso">Vaso</label>
+        <select id="np-vaso" value={potType} onChange={(e) => setPotType(e.target.value)} required>
+          <option value="">Escolha</option>
+          {POT_OPTIONS.map((o) => (
+            <option key={o}>{o}</option>
+          ))}
+        </select>
+      </div>
+      <div className="campo">
+        <label htmlFor="np-tox">Toxicidade</label>
+        <select id="np-tox" value={toxicity} onChange={(e) => setToxicity(e.target.value as Toxicity)}>
+          {(Object.keys(TOX_LABEL) as Toxicity[]).map((t) => (
+            <option key={t} value={t}>
+              {TOX_LABEL[t]}
+            </option>
+          ))}
+        </select>
+      </div>
+      {error && <p className="aviso atend-largo">{error}</p>}
+      <div className="atend-largo" style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+        <button className="btn pequeno" disabled={busy}>
+          {busy ? 'Salvando…' : 'Salvar planta'}
+        </button>
+        <button type="button" className="btn pequeno secundario" onClick={() => setOpen(false)}>
+          Cancelar
+        </button>
+      </div>
+    </form>
   );
 }
 

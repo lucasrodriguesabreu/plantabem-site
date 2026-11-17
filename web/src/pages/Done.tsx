@@ -83,6 +83,13 @@ export function Done() {
           <strong>Seu pet ou seu filho comeu uma planta?</strong> Não espere a resposta da IA: procure um veterinário, um médico ou o centro de informação toxicológica agora.
         </p>
         <p>
+          Suas plantas, os cuidados da semana e o histórico de cada uma ficam na{' '}
+          <Link className="link" to="/minha-area">
+            sua área
+          </Link>
+          . Para entrar, use o WhatsApp do cadastro.
+        </p>
+        <p>
           <Link className="link" to="/">Voltar para a página inicial</Link>
         </p>
       </div>

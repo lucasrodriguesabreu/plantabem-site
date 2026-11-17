@@ -41,6 +41,13 @@ export interface Config {
   signupTicketSecret: string;
   /** Cotação usada para mostrar o custo da IA em reais nas métricas. */
   usdBrl: number;
+  /**
+   * Modelo aprovado na Meta (categoria "autenticação") para o código de acesso
+   * da área do cliente. Vazio = manda texto comum, que só chega dentro da janela de 24 h.
+   */
+  loginTemplate: string;
+  /** Só desenvolvimento: escreve o código de acesso no log quando o WhatsApp está desligado. */
+  devLoginCodes: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -69,5 +76,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // Sem a variável, um segredo novo a cada início: comprovantes em aberto deixam de valer ao reiniciar.
     signupTicketSecret: (env.SIGNUP_TICKET_SECRET ?? '').trim() || crypto.randomBytes(32).toString('hex'),
     usdBrl: Number(env.USD_BRL) || 5.5,
+    loginTemplate: (env.WHATSAPP_LOGIN_TEMPLATE ?? '').trim(),
+    devLoginCodes: env.DEV_LOGIN_CODES === '1',
   };
 }

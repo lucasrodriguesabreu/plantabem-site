@@ -8,6 +8,7 @@ import { Credits, Terms, Privacy } from './pages/Legal';
 import { NotFound } from './pages/NotFound';
 
 const Panel = lazy(() => import('./pages/painel/Panel'));
+const MinhaArea = lazy(() => import('./pages/minha-area/MinhaArea'));
 
 function ScrollReset() {
   const { pathname, hash } = useLocation();
@@ -31,6 +32,14 @@ export function App() {
           <Route path="creditos" element={<Credits />} />
           <Route path="*" element={<NotFound />} />
         </Route>
+        <Route
+          path="minha-area/*"
+          element={
+            <Suspense fallback={<p className="wrap" style={{ padding: 48 }}>Carregando sua área…</p>}>
+              <MinhaArea />
+            </Suspense>
+          }
+        />
         <Route
           path="painel/*"
           element={
