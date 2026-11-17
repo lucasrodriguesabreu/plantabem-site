@@ -215,6 +215,28 @@ export function Signup() {
   const plan = planById(draft.plan);
   const price = draft.cycle === 'mensal' ? `R$ ${reais(plan.monthly)} por mês` : `R$ ${reais(plan.annual)} por ano (equivale a R$ ${perMonth(plan.annual)} por mês)`;
   const dayLabel = WEEKDAYS.find((w) => w.id === draft.noticeDay)!.label;
+  /** Botão do Google (ou o aviso de conta ligada). Aparece já na 1ª tela e de novo em "Seus dados". */
+  const googleBlock = (orText: string, afterLink?: () => void) =>
+    draft.google ? (
+      <p className="google-ligado" role="status">
+        <GoogleG />
+        <span>
+          Conectado com o Google: <strong>{draft.google.email}</strong>
+        </span>
+        <button type="button" className="link-btn" onClick={() => set('google', null)}>
+          Usar outro e-mail
+        </button>
+      </p>
+    ) : (
+      <GoogleSignup
+        orText={orText}
+        onLinked={(g) => {
+          setDraft((d) => ({ ...d, name: d.name.trim() ? d.name : (g.name ?? ''), email: g.email, google: { email: g.email, ticket: g.ticket } }));
+          setErrors({});
+          afterLink?.();
+        }}
+      />
+    );
   const back = (n: number) => (
     <button type="button" className="link-btn" onClick={() => setStep(n)}>
       Voltar
@@ -238,6 +260,7 @@ export function Signup() {
               Escolha o plano pelo número de plantas
             </h1>
             <p className="medida">Todos os planos têm os mesmos recursos. Se depois precisar de mais plantas, é só subir de faixa.</p>
+            {googleBlock('ou siga sem o Google')}
             <WhatsAppAlternativa />
             <fieldset className="campo">
               <legend className="rotulo">Plano</legend>
@@ -288,25 +311,7 @@ export function Signup() {
               Seus dados
             </h1>
             <p className="medida">A IA responde no WhatsApp que você informar aqui. A cidade serve para a previsão do tempo.</p>
-            {draft.google ? (
-              <p className="google-ligado" role="status">
-                <GoogleG />
-                <span>
-                  Conectado com o Google: <strong>{draft.google.email}</strong>
-                </span>
-                <button type="button" className="link-btn" onClick={() => set('google', null)}>
-                  Usar outro e-mail
-                </button>
-              </p>
-            ) : (
-              <GoogleSignup
-                onLinked={(g) => {
-                  setDraft((d) => ({ ...d, name: d.name.trim() ? d.name : (g.name ?? ''), email: g.email, google: { email: g.email, ticket: g.ticket } }));
-                  setErrors({});
-                  document.getElementById('whatsapp')?.focus();
-                }}
-              />
-            )}
+            {googleBlock('ou preencha', () => document.getElementById('whatsapp')?.focus())}
             <div className="grade-campos">
               <Field id="name" label="Seu nome" error={err('name')}>
                 <input id="name" autoComplete="name" value={draft.name} onChange={(e) => set('name', e.target.value)} {...aria('name')} />
