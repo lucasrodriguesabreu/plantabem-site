@@ -19,4 +19,8 @@ if (!fs.existsSync(path.join(web, 'dist', 'index.html'))) {
   console.error('[build] web/dist/index.html não foi gerado.');
   process.exit(1);
 }
-console.info('[build] site pronto em web/dist');
+// A Hostinger publica só a pasta api/: o site vai junto, em api/public.
+const publicDir = path.resolve(web, '..', 'api', 'public');
+fs.rmSync(publicDir, { recursive: true, force: true });
+fs.cpSync(path.join(web, 'dist'), publicDir, { recursive: true });
+console.info(`[build] site pronto em web/dist e copiado para ${publicDir}`);
