@@ -9,13 +9,16 @@ import { loadConfig } from '../src/config.ts';
 import { MIGRATIONS, openDb, run, type DB } from '../src/db.ts';
 import { addDays, todayISO } from '../src/lib/dates.ts';
 import { hashPassword } from '../src/lib/password.ts';
+import { NoopAssistant } from '../src/services/assistant.ts';
+import { NoopWhatsAppService } from '../src/services/whatsapp.ts';
 
 const ORIGIN = 'http://localhost:5173';
 const STAFF = { email: 'equipe@teste.local', password: 'senha-de-teste-123' };
 
 const silentServices = {
-  whatsapp: { sendText: async () => {} },
+  whatsapp: new NoopWhatsAppService({ quiet: true }),
   payment: { createCheckout: async () => ({ url: 'https://pagamento.exemplo/teste' }) },
+  assistant: new NoopAssistant(),
 };
 
 function setup(limits?: { signup?: number; login?: number }) {
@@ -528,7 +531,8 @@ describe('painel da equipe', () => {
     assert.deepEqual(json.cancellationReasons, [{ reason: 'Achou caro', count: 1 }]);
     assert.equal(json.topQuestions[0].count, 2);
     assert.match(json.topQuestions[0].question, /toxicidade/i);
-    assert.deepEqual(json.goals, { payingCustomers: 30, secondMonthRenewalRate: 0.6 });
+    assert.deepEqual(json.goals, { payingCustomers: 30, secondMonthRenewalRate: 0.6, aiCostMaxShareOfPlan: 0.2 });
+    assert.equal(json.aiCostThisMonth.requests, 0);
   });
 
   test('exclusão LGPD apaga todos os dados do cliente', async () => {

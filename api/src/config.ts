@@ -17,6 +17,23 @@ export interface Config {
   /** Limite de minutos de atendimento por cliente/mês a partir do qual o preço não se paga. */
   minutesLimit: number;
   sessionDays: number;
+  /** Onde ficam as fotos recebidas pelo WhatsApp (`<mediaDir>/<contato>/<id>.jpg`). */
+  mediaDir: string;
+  /** Endereço público do site, usado nos links enviados pelo WhatsApp (ex.: política de privacidade). */
+  siteUrl: string;
+  whatsapp: {
+    /** Token de acesso da Cloud API (usuário do sistema no Business Manager). */
+    token: string;
+    phoneNumberId: string;
+    /** Segredo do app na Meta: valida o X-Hub-Signature-256 do webhook. */
+    appSecret: string;
+    /** Texto livre combinado com a Meta na verificação do webhook. */
+    verifyToken: string;
+    graphVersion: string;
+  };
+  anthropicApiKey: string;
+  /** Cotação usada para mostrar o custo da IA em reais nas métricas. */
+  usdBrl: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -30,5 +47,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',
     minutesLimit: Number(env.MINUTES_LIMIT) || 30,
     sessionDays: Number(env.SESSION_DAYS) || 14,
+    mediaDir: env.MEDIA_DIR || path.join(API_ROOT, 'data', 'media'),
+    siteUrl: (env.SITE_URL || env.WEB_ORIGIN || 'https://plantabem.com.br').trim().replace(/\/+$/, ''),
+    whatsapp: {
+      token: (env.WHATSAPP_TOKEN ?? '').trim(),
+      phoneNumberId: (env.WHATSAPP_PHONE_NUMBER_ID ?? '').trim(),
+      appSecret: (env.WHATSAPP_APP_SECRET ?? '').trim(),
+      verifyToken: (env.WHATSAPP_VERIFY_TOKEN ?? '').trim(),
+      graphVersion: (env.WHATSAPP_GRAPH_VERSION ?? 'v23.0').trim(),
+    },
+    anthropicApiKey: (env.ANTHROPIC_API_KEY ?? '').trim(),
+    usdBrl: Number(env.USD_BRL) || 5.5,
   };
 }

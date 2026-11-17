@@ -5,6 +5,7 @@ import { addDays, monthStartISO, nowISO, todayISO } from '../lib/dates.ts';
 import { HttpError, notFound, parseId, parseJson, parseQuery } from '../lib/errors.ts';
 import { CUSTOMER_COLS, INTERACTION_COLS, PLANT_COLS, REMINDER_COLS, customerOut, plain } from '../lib/mappers.ts';
 import { dateISO, interactionInput, plantCreateInput } from '../lib/schemas.ts';
+import { purgeContacts } from './conversations.ts';
 import { CYCLE_DAYS, CYCLE_MONTHS, PLAN_TABLE } from '../plans.ts';
 import { CUSTOMER_STATUS, type AppEnv, type Cycle, type Deps, type PlanId } from '../types.ts';
 
@@ -38,7 +39,7 @@ type CustomerRow = {
   lgpdConsent: number;
 };
 
-export function customerRoutes({ db }: Deps) {
+export function customerRoutes({ db, config }: Deps) {
   const app = new Hono<AppEnv>();
 
   const loadCustomer = (id: number) => {
@@ -94,9 +95,35 @@ export function customerRoutes({ db }: Deps) {
         WHERE pl.customer_id = ? ORDER BY r.next_date, r.id`,
       id,
     ).map(plain);
+    const records = all<{ plantId: number; photoId: number | null }>(
+      db,
+      `SELECT pr.id, pr.plant_id AS plantId, pr.kind, pr.title, pr.text, pr.health, pr.photo_id AS photoId,
+              pr.source, pr.created_at AS createdAt
+         FROM plant_records pr JOIN plants pl ON pl.id = pr.plant_id
+        WHERE pl.customer_id = ? ORDER BY pr.id DESC`,
+      id,
+    ).map((r) => ({ ...r, photoUrl: r.photoId ? `/api/whatsapp/photos/${r.photoId}` : null }));
+    const photos = all<{ plantId: number; id: number }>(
+      db,
+      `SELECT ph.id, ph.plant_id AS plantId, ph.created_at AS createdAt
+         FROM plant_photos ph JOIN plants pl ON pl.id = ph.plant_id
+        WHERE pl.customer_id = ? ORDER BY ph.id DESC`,
+      id,
+    ).map((ph) => ({ ...ph, url: `/api/whatsapp/photos/${ph.id}` }));
     const plants = all<{ id: number }>(db, `SELECT ${PLANT_COLS} FROM plants pl WHERE pl.customer_id = ? ORDER BY pl.id`, id).map(
-      (pl) => ({ ...pl, reminders: reminders.filter((r) => r.plantId === pl.id) }),
+      (pl) => ({
+        ...pl,
+        reminders: reminders.filter((r) => r.plantId === pl.id),
+        records: records.filter((r) => r.plantId === pl.id),
+        photos: photos.filter((ph) => ph.plantId === pl.id),
+      }),
     );
+    const contacts = all<{ needsHuman: number }>(
+      db,
+      `SELECT id, phone, stage, needs_human AS needsHuman, handoff_reason AS handoffReason, last_inbound_at AS lastInboundAt
+         FROM wa_contacts WHERE customer_id = ? ORDER BY id`,
+      id,
+    ).map((ct) => ({ ...ct, needsHuman: ct.needsHuman === 1 }));
     const interactions = all<object>(
       db,
       `SELECT ${INTERACTION_COLS} FROM interactions i WHERE i.customer_id = ? ORDER BY i.date DESC, i.id DESC`,
@@ -108,7 +135,7 @@ export function customerRoutes({ db }: Deps) {
       id,
       monthStartISO(),
     )!.m;
-    return c.json({ customer, pets, plants, interactions, minutesThisMonth });
+    return c.json({ customer, pets, plants, interactions, minutesThisMonth, contacts });
   });
 
   app.patch('/:id/status', async (c) => {
@@ -166,18 +193,32 @@ export function customerRoutes({ db }: Deps) {
     return c.json({ customer: customerOut(loadCustomer(id)) });
   });
 
-  /** Pedido de exclusão (LGPD): apaga cliente, pets, plantas, lembretes e interações. */
+  /**
+   * Pedido de exclusão (LGPD): apaga cliente, pets, plantas, lembretes, interações,
+   * a ficha (registros e fotos), as conversas do WhatsApp e os arquivos de foto em disco.
+   */
   app.delete('/:id', (c) => {
     const id = parseId(c);
     loadCustomer(id);
-    transaction(db, () => {
+    const contactIds = all<{ id: number }>(db, 'SELECT id FROM wa_contacts WHERE customer_id = ?', id).map((r) => r.id);
+    const photoPaths = all<{ p: string }>(
+      db,
+      'SELECT media_path AS p FROM plant_photos WHERE plant_id IN (SELECT id FROM plants WHERE customer_id = ?)',
+      id,
+    ).map((r) => r.p);
+    const removeFiles = transaction(db, () => {
       // As FKs têm ON DELETE CASCADE; os DELETEs explícitos deixam a intenção clara.
+      run(db, 'DELETE FROM plant_records WHERE plant_id IN (SELECT id FROM plants WHERE customer_id = ?)', id);
+      run(db, 'DELETE FROM plant_photos WHERE plant_id IN (SELECT id FROM plants WHERE customer_id = ?)', id);
+      const remove = purgeContacts(db, config.mediaDir, contactIds, photoPaths);
       run(db, 'DELETE FROM reminders WHERE plant_id IN (SELECT id FROM plants WHERE customer_id = ?)', id);
       run(db, 'DELETE FROM plants WHERE customer_id = ?', id);
       run(db, 'DELETE FROM pets WHERE customer_id = ?', id);
       run(db, 'DELETE FROM interactions WHERE customer_id = ?', id);
       run(db, 'DELETE FROM customers WHERE id = ?', id);
+      return remove;
     });
+    removeFiles();
     console.info(`[lgpd] dados do cliente #${id} apagados por staff #${c.get('staff').id}`);
     return c.json({ ok: true, deleted: id });
   });

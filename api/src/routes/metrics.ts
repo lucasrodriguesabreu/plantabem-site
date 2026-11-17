@@ -1,11 +1,12 @@
 import { Hono } from 'hono';
 import { all, get } from '../db.ts';
 import { addDays, monthStartISO, todayISO } from '../lib/dates.ts';
-import { CYCLES, PLANS } from '../plans.ts';
+import { costUsd } from '../lib/aiPricing.ts';
+import { CYCLES, PLANS, PLAN_TABLE } from '../plans.ts';
 import type { AppEnv, Deps } from '../types.ts';
 
 /** Metas do teste de validação de 45 dias. */
-const GOALS = { payingCustomers: 30, secondMonthRenewalRate: 0.6 };
+const GOALS = { payingCustomers: 30, secondMonthRenewalRate: 0.6, aiCostMaxShareOfPlan: 0.2 };
 
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 
@@ -78,6 +79,19 @@ export function metricsRoutes({ db, config }: Deps) {
         GROUP BY LOWER(TRIM(COALESCE(topic, question))) ORDER BY count DESC, question LIMIT 10`,
     ).map((r) => ({ ...r }));
 
+    // Custo da IA no mês: soma dos tokens de ai_runs, por modelo, convertida em reais.
+    const aiRows = all<{ model: string; runs: number; input: number; output: number; cacheRead: number; cacheWrite: number; contacts: number }>(
+      db,
+      `SELECT model, COUNT(*) AS runs, SUM(input_tokens) AS input, SUM(output_tokens) AS output,
+              SUM(cache_read_tokens) AS cacheRead, SUM(cache_write_tokens) AS cacheWrite,
+              COUNT(DISTINCT contact_id) AS contacts
+         FROM ai_runs WHERE created_at >= ? GROUP BY model ORDER BY model`,
+      monthStart,
+    );
+    const aiCostUsd = aiRows.reduce((s, r) => s + costUsd(r.model, r), 0);
+    const aiCostBrl = aiCostUsd * config.usdBrl;
+    const cheapestMonthly = PLAN_TABLE.vaso.prices.mensal / 100;
+
     return c.json({
       generatedAt: new Date().toISOString(),
       goals: GOALS,
@@ -101,6 +115,18 @@ export function metricsRoutes({ db, config }: Deps) {
         avgPerActiveCustomer: activePaying ? round(totalMinutes / activePaying) : null,
         avgPerCustomerServed: perCustomer.length ? round(totalMinutes / perCustomer.length) : null,
         customersOverLimit: perCustomer.filter((r) => r.minutes > config.minutesLimit).map((r) => ({ ...r })),
+      },
+      aiCostThisMonth: {
+        month: monthStart.slice(0, 7),
+        requests: aiRows.reduce((s, r) => s + r.runs, 0),
+        costUsd: round(aiCostUsd, 2),
+        costBrl: round(aiCostBrl, 2),
+        usdBrl: config.usdBrl,
+        /** Custo médio da IA por assinante ativo (inclui o custo dos testes grátis). */
+        avgPerActiveCustomerBrl: activePaying ? round(aiCostBrl / activePaying, 2) : null,
+        /** Meta: até 20% do plano mais barato (Vaso mensal). */
+        targetMaxPerCustomerBrl: round(cheapestMonthly * GOALS.aiCostMaxShareOfPlan, 2),
+        byModel: aiRows.map((r) => ({ ...r, costUsd: round(costUsd(r.model, r), 4) })),
       },
       cancellationReasons,
       topQuestions,

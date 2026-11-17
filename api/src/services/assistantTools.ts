@@ -1,0 +1,554 @@
+import { z } from 'zod';
+import { all, get, run, transaction, type DB } from '../db.ts';
+import { addDays, nowISO, todayISO } from '../lib/dates.ts';
+import { PLAN_TABLE, CYCLES, PLANS, planPrice, smallestPlanFor, type PlanId } from '../plans.ts';
+import { ENVIRONMENT, LIGHT, TOXICITY, WEEKDAYS } from '../types.ts';
+import type { PaymentService } from './payment.ts';
+
+/**
+ * Ferramentas que a IA usa para ler e gravar no banco.
+ *
+ * Segurança: o contato (e, a partir dele, o cliente) vem SEMPRE do servidor,
+ * em `ToolContext`. Nenhuma ferramenta aceita `contact_id` ou `customer_id`
+ * do modelo, e toda planta pedida é conferida contra o cliente do contato.
+ */
+
+export interface ToolContext {
+  db: DB;
+  payment: PaymentService;
+  contactId: number;
+  /** Mensagem que está sendo respondida (para vincular a foto dela). */
+  inbound: { waMessageId: string | null; mediaPath: string | null } | null;
+}
+
+export interface ToolOutcome {
+  ok: boolean;
+  /** JSON devolvido ao modelo como `tool_result`. */
+  content: string;
+}
+
+export type ToolExecutor = (name: string, input: unknown) => Promise<ToolOutcome>;
+
+class ToolError extends Error {}
+
+export const HEALTH = ['bem', 'atencao', 'analise'] as const;
+const CARE = ['rega', 'adubacao', 'revisao', 'poda', 'replantio', 'outro'] as const;
+const REMINDER_CARE = new Set(['rega', 'adubacao', 'revisao']);
+
+// Esquemas de entrada. Sem limites de tamanho/números no esquema (o modo
+// `strict` não aceita todos); os limites são aplicados em `clip` abaixo.
+const S = {
+  ver_contexto: z.strictObject({}),
+  registrar_consentimento: z.strictObject({}),
+  cadastrar_cliente: z.strictObject({
+    nome: z.string().describe('Nome do cliente, como ele se apresentou.'),
+    cidade: z.string().describe('Cidade e estado, ex.: "Campinas, SP".'),
+    plano: z.enum(PLANS).describe('vaso (até 5 plantas), varanda (até 15) ou jardim (até 40).'),
+    ciclo: z.enum(CYCLES),
+    dia_aviso: z.enum(WEEKDAYS).describe('Dia da semana em que o cliente quer receber o aviso.'),
+    email: z.string().nullable().describe('E-mail, só se o cliente informou.'),
+  }),
+  cadastrar_planta: z.strictObject({
+    apelido: z.string().describe('Como o cliente chama a planta, ex.: "a costela da sala".'),
+    especie: z.string().nullable().describe('Nome popular e científico, só se a identificação for segura; senão null.'),
+    luz: z.enum(LIGHT),
+    ambiente: z.enum(ENVIRONMENT),
+    vaso: z.string().describe('Tipo de vaso, ex.: "plástico com furo", "cerâmica".'),
+    lugar: z.string().nullable().describe('Onde fica, nas palavras do cliente: "sala, perto da janela".'),
+    usar_foto_atual: z.boolean().describe('true para guardar na ficha a foto da mensagem atual.'),
+  }),
+  ficha_planta: z.strictObject({ planta_id: z.number().int() }),
+  registrar_diagnostico: z.strictObject({
+    planta_id: z
+      .number()
+      .int()
+      .nullable()
+      .describe('Planta cadastrada; null no diagnóstico grátis de quem ainda não tem cadastro.'),
+    estado: z.enum(HEALTH).describe('bem, atencao, ou analise quando não houver certeza.'),
+    toxicidade: z.enum(TOXICITY).describe('Use "segura" só com certeza; na dúvida, "incerta".'),
+    titulo: z.string().describe('Resumo curto, ex.: "Excesso de rega".'),
+    orientacao: z.string().describe('O que o cliente deve fazer, passo a passo.'),
+  }),
+  marcar_feito: z.strictObject({
+    planta_id: z.number().int(),
+    cuidado: z.enum(CARE),
+    observacao: z.string().nullable(),
+  }),
+  semana: z.strictObject({}),
+  link_pagamento: z.strictObject({}),
+  encaminhar_socia: z.strictObject({
+    motivo: z.string().describe('Por que uma pessoa precisa assumir (ex.: "ingestão por gato", "pedido de cancelamento").'),
+  }),
+};
+
+export type ToolName = keyof typeof S;
+
+const DESCRIPTIONS: Record<ToolName, string> = {
+  ver_contexto:
+    'Lê a situação atual do contato: etapa, consentimento, se já usou o diagnóstico grátis, cadastro, plano, limite de plantas e a lista de plantas com id.',
+  registrar_consentimento:
+    'Grava o aceite à política de privacidade. Só funciona se a última mensagem do cliente foi o toque no botão "Aceito".',
+  cadastrar_cliente:
+    'Cria o cadastro do cliente (assinatura aguardando pagamento) depois que ele informou nome, cidade, plano, ciclo e dia do aviso. Depois chame link_pagamento.',
+  cadastrar_planta:
+    'Cadastra uma planta na ficha do cliente. Respeita o limite de plantas do plano. Exige cadastro do cliente.',
+  ficha_planta: 'Lê a ficha de uma planta do cliente: dados, fotos, histórico de registros e próximos cuidados.',
+  registrar_diagnostico:
+    'Grava um diagnóstico. Com planta_id, entra no histórico da ficha. Com planta_id null, marca o uso do diagnóstico grátis.',
+  marcar_feito: 'Registra na ficha um cuidado que o cliente disse que fez (regou, adubou, podou...).',
+  semana: 'Lista os cuidados das plantas do cliente nos próximos 7 dias (inclui os atrasados).',
+  link_pagamento: 'Devolve o link de pagamento da assinatura do cliente já cadastrado.',
+  encaminhar_socia:
+    'Passa a conversa para uma das sócias e silencia a IA neste contato até a equipe devolver. Use em ingestão por pet ou criança, pedido de cancelamento, reclamação ou quando não souber ajudar.',
+};
+
+/** Remove do JSON Schema o que o modo `strict` não aceita. */
+function strictSchema(schema: z.ZodType): Record<string, unknown> {
+  const drop = new Set(['$schema', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'minLength', 'maxLength', 'pattern', 'format']);
+  const clean = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(clean);
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(Object.entries(v).filter(([k]) => !drop.has(k)).map(([k, x]) => [k, clean(x)]));
+    }
+    return v;
+  };
+  const out = clean(z.toJSONSchema(schema)) as Record<string, unknown>;
+  out.required ??= [];
+  return out;
+}
+
+/** Definições na ordem fixa (a ordem faz parte do prefixo do cache). */
+export const TOOL_DEFINITIONS = (Object.keys(S) as ToolName[]).map((name) => ({
+  name,
+  description: DESCRIPTIONS[name],
+  input_schema: strictSchema(S[name]) as { type: 'object'; [k: string]: unknown },
+  strict: true as const,
+}));
+
+const clip = (s: string | null, max: number) => (s === null ? null : s.trim().slice(0, max) || null);
+const need = (s: string | null, label: string) => {
+  if (!s) throw new ToolError(`${label} está vazio.`);
+  return s;
+};
+
+type ContactRow = {
+  id: number;
+  phone: string;
+  profileName: string | null;
+  customerId: number | null;
+  stage: 'novo' | 'teste' | 'cadastro' | 'cliente';
+  freeDiagnosisAt: string | null;
+  consentAt: string | null;
+  needsHuman: number;
+};
+type CustomerRow = {
+  id: number;
+  name: string;
+  city: string;
+  status: 'aguardando_pagamento' | 'ativo' | 'cancelado';
+  plan: PlanId;
+  cycle: (typeof CYCLES)[number];
+  noticeDay: string;
+  email: string | null;
+};
+
+export function loadContact(db: DB, id: number): ContactRow {
+  const row = get<ContactRow>(
+    db,
+    `SELECT id, phone, profile_name AS profileName, customer_id AS customerId, stage,
+            free_diagnosis_at AS freeDiagnosisAt, consent_at AS consentAt, needs_human AS needsHuman
+       FROM wa_contacts WHERE id = ?`,
+    id,
+  );
+  if (!row) throw new ToolError('Contato não encontrado.');
+  return { ...row };
+}
+
+function loadCustomer(db: DB, contact: ContactRow): CustomerRow | null {
+  if (!contact.customerId) return null;
+  const row = get<CustomerRow>(
+    db,
+    `SELECT id, name, city, status, plan, cycle, notice_day AS noticeDay, email FROM customers WHERE id = ?`,
+    contact.customerId,
+  );
+  return row ? { ...row } : null;
+}
+
+function requireCustomer(db: DB, contact: ContactRow): CustomerRow {
+  const customer = loadCustomer(db, contact);
+  if (!customer || customer.status === 'cancelado') {
+    throw new ToolError('Este contato ainda não tem assinatura. Primeiro faça o cadastro (cadastrar_cliente).');
+  }
+  return customer;
+}
+
+function ownedPlant(db: DB, customerId: number, plantId: number) {
+  const row = get<{ id: number; nickname: string; toxicity: string }>(
+    db,
+    'SELECT id, nickname, toxicity FROM plants WHERE id = ? AND customer_id = ?',
+    plantId,
+    customerId,
+  );
+  if (!row) throw new ToolError('Planta não encontrada entre as plantas deste cliente.');
+  return { ...row };
+}
+
+/** Número local (sem 55) e a variante com o 9 que a Meta às vezes omite. */
+export function localPhoneCandidates(phone: string): string[] {
+  const d = phone.replace(/\D/g, '');
+  const local = (d.length === 12 || d.length === 13) && d.startsWith('55') ? d.slice(2) : d;
+  const out = [local];
+  if (local.length === 10 && /[6-9]/.test(local[2]!)) out.push(`${local.slice(0, 2)}9${local.slice(2)}`);
+  if (local.length === 11 && local[2] === '9') out.push(`${local.slice(0, 2)}${local.slice(3)}`);
+  return out;
+}
+
+/** Foto da mensagem atual vinculada à planta (cria o vínculo uma vez só). */
+function linkCurrentPhoto(ctx: ToolContext, plantId: number): number | null {
+  const media = ctx.inbound?.mediaPath;
+  if (!media) return null;
+  const existing = get<{ id: number }>(
+    ctx.db,
+    'SELECT id FROM plant_photos WHERE plant_id = ? AND media_path = ?',
+    plantId,
+    media,
+  );
+  if (existing) return existing.id;
+  return Number(
+    run(
+      ctx.db,
+      'INSERT INTO plant_photos (plant_id, media_path, wa_message_id, created_at) VALUES (?, ?, ?, ?)',
+      plantId,
+      media,
+      ctx.inbound?.waMessageId,
+      nowISO(),
+    ).lastInsertRowid,
+  );
+}
+
+function addRecord(
+  db: DB,
+  r: { plantId: number; kind: string; title: string; text: string | null; health?: string | null; photoId?: number | null; source: string },
+) {
+  run(
+    db,
+    `INSERT INTO plant_records (plant_id, kind, title, text, health, photo_id, source, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    r.plantId, r.kind, r.title, r.text, r.health ?? null, r.photoId ?? null, r.source, nowISO(),
+  );
+}
+
+/** Visão do contato que a IA recebe no início de cada conversa e em `ver_contexto`. */
+export function contactSnapshot(db: DB, contactId: number) {
+  const contact = loadContact(db, contactId);
+  const customer = loadCustomer(db, contact);
+  const plants = customer
+    ? all<object>(
+        db,
+        `SELECT id, nickname AS apelido, species AS especie, health AS estado, location AS lugar,
+                light AS luz, environment AS ambiente, toxicity AS toxicidade
+           FROM plants WHERE customer_id = ? ORDER BY id`,
+        customer.id,
+      ).map((p) => ({ ...p }))
+    : [];
+  const plan = customer ? PLAN_TABLE[customer.plan] : null;
+  return {
+    contato: {
+      nome_no_whatsapp: contact.profileName,
+      etapa: contact.stage,
+      consentimento_lgpd: Boolean(contact.consentAt),
+      diagnostico_gratis_usado: Boolean(contact.freeDiagnosisAt),
+      com_uma_socia: contact.needsHuman === 1,
+    },
+    cliente: customer
+      ? {
+          nome: customer.name,
+          cidade: customer.city,
+          status: customer.status,
+          plano: customer.plan,
+          ciclo: customer.cycle,
+          dia_aviso: customer.noticeDay,
+          limite_de_plantas: plan!.maxPlants,
+          plantas_cadastradas: plants.length,
+        }
+      : null,
+    plantas: plants,
+  };
+}
+
+type Handlers = { [K in ToolName]: (ctx: ToolContext, input: z.infer<(typeof S)[K]>) => unknown | Promise<unknown> };
+
+const handlers: Handlers = {
+  ver_contexto: (ctx) => contactSnapshot(ctx.db, ctx.contactId),
+
+  registrar_consentimento: (ctx) => {
+    const contact = loadContact(ctx.db, ctx.contactId);
+    if (contact.consentAt) return { ok: true, ja_registrado: true };
+    const last = get<{ payload: string | null }>(
+      ctx.db,
+      `SELECT payload FROM wa_messages WHERE contact_id = ? AND direction = 'in' ORDER BY id DESC LIMIT 1`,
+      ctx.contactId,
+    );
+    if (last?.payload !== CONSENT_ACCEPT) {
+      throw new ToolError('O consentimento só vale com o toque no botão "Aceito". Peça para o cliente tocar no botão.');
+    }
+    run(ctx.db, 'UPDATE wa_contacts SET consent_at = ? WHERE id = ?', nowISO(), ctx.contactId);
+    return { ok: true };
+  },
+
+  cadastrar_cliente: (ctx, input) => {
+    const { db } = ctx;
+    const contact = loadContact(db, ctx.contactId);
+    if (!contact.consentAt) throw new ToolError('Falta o consentimento LGPD do contato.');
+    const current = loadCustomer(db, contact);
+    if (current && current.status !== 'cancelado') {
+      return { ok: true, ja_cadastrado: true, cliente_status: current.status, plano: current.plan };
+    }
+    const name = need(clip(input.nome, 120), 'Nome');
+    const city = need(clip(input.cidade, 120), 'Cidade');
+    const email = clip(input.email, 200)?.toLowerCase() ?? null;
+    if (email && !z.email().safeParse(email).success) throw new ToolError('E-mail inválido.');
+    const candidates = localPhoneCandidates(contact.phone);
+    const now = nowISO();
+    const customerId = transaction(db, () => {
+      // Quem já se cadastrou pelo site com este número é o mesmo cliente.
+      const existing = get<{ id: number }>(
+        db,
+        `SELECT id FROM customers WHERE whatsapp IN (${candidates.map(() => '?').join(', ')}) AND status != 'cancelado'
+          ORDER BY id DESC LIMIT 1`,
+        ...candidates,
+      );
+      const id =
+        existing?.id ??
+        Number(
+          run(
+            db,
+            `INSERT INTO customers (name, whatsapp, email, city, plan, cycle, notice_day, status, source,
+                                    lgpd_consent, lgpd_consent_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'aguardando_pagamento', 'whatsapp', 1, ?, ?, ?)`,
+            name, candidates[0], email, city, input.plano, input.ciclo, input.dia_aviso, contact.consentAt, now, now,
+          ).lastInsertRowid,
+        );
+      run(db, `UPDATE wa_contacts SET customer_id = ?, stage = 'cadastro' WHERE id = ?`, id, contact.id);
+      return id;
+    });
+    const plan = PLAN_TABLE[input.plano];
+    return {
+      ok: true,
+      cliente_id_interno: customerId,
+      status: 'aguardando_pagamento',
+      plano: plan.name,
+      ciclo: input.ciclo,
+      valor: `R$ ${(planPrice(input.plano, input.ciclo) / 100).toFixed(2).replace('.', ',')}`,
+      limite_de_plantas: plan.maxPlants,
+    };
+  },
+
+  cadastrar_planta: (ctx, input) => {
+    const { db } = ctx;
+    const customer = requireCustomer(db, loadContact(db, ctx.contactId));
+    const plan = PLAN_TABLE[customer.plan];
+    const nickname = need(clip(input.apelido, 60), 'Apelido');
+    const potType = need(clip(input.vaso, 60), 'Vaso');
+    const now = nowISO();
+    const plantId = transaction(db, () => {
+      const n = get<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM plants WHERE customer_id = ?', customer.id)!.n;
+      if (n >= plan.maxPlants) {
+        const next = smallestPlanFor(n + 1);
+        throw new ToolError(
+          `Limite do plano ${plan.name}: até ${plan.maxPlants} plantas, e o cliente já tem ${n}. ` +
+            (next ? `Para mais plantas, o plano ${next.name} cobre até ${next.maxPlants}; ofereça a troca (uma sócia faz a mudança).` : 'Acima de 40 plantas é sob consulta: encaminhe para uma sócia.'),
+        );
+      }
+      const id = Number(
+        run(
+          db,
+          `INSERT INTO plants (customer_id, nickname, species, light, pot_type, environment, location, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          customer.id, nickname, clip(input.especie, 120), input.luz, potType, input.ambiente, clip(input.lugar, 200), now, now,
+        ).lastInsertRowid,
+      );
+      const photoId = input.usar_foto_atual ? linkCurrentPhoto(ctx, id) : null;
+      addRecord(db, { plantId: id, kind: 'cadastro', title: 'Planta cadastrada', text: clip(input.lugar, 200), photoId, source: 'ia' });
+      return id;
+    });
+    if (customer.status === 'ativo') run(db, `UPDATE wa_contacts SET stage = 'cliente' WHERE id = ?`, ctx.contactId);
+    return { ok: true, planta_id: plantId, plantas_no_plano: `${plan.name}: até ${plan.maxPlants}` };
+  },
+
+  ficha_planta: (ctx, input) => {
+    const { db } = ctx;
+    const customer = requireCustomer(db, loadContact(db, ctx.contactId));
+    ownedPlant(db, customer.id, input.planta_id);
+    const plant = get<object>(
+      db,
+      `SELECT id, nickname AS apelido, species AS especie, light AS luz, environment AS ambiente, pot_type AS vaso,
+              location AS lugar, health AS estado, toxicity AS toxicidade, notes AS observacoes, created_at AS cadastrada_em
+         FROM plants WHERE id = ?`,
+      input.planta_id,
+    )!;
+    const records = all<object>(
+      db,
+      `SELECT kind AS tipo, title AS titulo, text AS texto, health AS estado, source AS fonte, created_at AS quando,
+              photo_id IS NOT NULL AS com_foto
+         FROM plant_records WHERE plant_id = ? ORDER BY id DESC LIMIT 15`,
+      input.planta_id,
+    ).map((r) => ({ ...r }));
+    const photos = get<{ n: number; last: string | null }>(
+      db,
+      'SELECT COUNT(*) AS n, MAX(created_at) AS last FROM plant_photos WHERE plant_id = ?',
+      input.planta_id,
+    )!;
+    const reminders = all<object>(
+      db,
+      `SELECT type AS cuidado, next_date AS proxima_data, frequency_days AS a_cada_dias, done_at AS feito_em
+         FROM reminders WHERE plant_id = ? ORDER BY next_date`,
+      input.planta_id,
+    ).map((r) => ({ ...r }));
+    return { planta: { ...plant }, fotos: { total: photos.n, ultima: photos.last }, historico: records, lembretes: reminders };
+  },
+
+  registrar_diagnostico: (ctx, input) => {
+    const { db } = ctx;
+    const contact = loadContact(db, ctx.contactId);
+    if (!contact.consentAt) throw new ToolError('Falta o consentimento LGPD do contato.');
+    const customer = loadCustomer(db, contact);
+    const subscribed = customer?.status === 'ativo';
+    if (!subscribed && contact.freeDiagnosisAt) {
+      throw new ToolError(
+        'O diagnóstico grátis deste contato já foi usado e ele ainda não tem assinatura ativa. Não dê um novo diagnóstico: convide para assinar.',
+      );
+    }
+    // Na dúvida, nunca "segura".
+    const toxicity = input.estado === 'analise' && input.toxicidade === 'segura' ? 'incerta' : input.toxicidade;
+    const title = need(clip(input.titulo, 120), 'Título');
+    const guidance = clip(input.orientacao, 4000);
+    const now = nowISO();
+    transaction(db, () => {
+      if (input.planta_id !== null) {
+        if (!customer || customer.status === 'cancelado') throw new ToolError('Planta não encontrada entre as plantas deste cliente.');
+        const plant = ownedPlant(db, customer.id, input.planta_id);
+        const photoId = linkCurrentPhoto(ctx, plant.id);
+        addRecord(db, { plantId: plant.id, kind: 'diagnostico', title, text: guidance, health: input.estado, photoId, source: 'ia' });
+        run(
+          db,
+          `UPDATE plants SET health = ?, toxicity = CASE WHEN ? = 'incerta' THEN toxicity ELSE ? END, updated_at = ? WHERE id = ?`,
+          input.estado, toxicity, toxicity, now, plant.id,
+        );
+      }
+      if (!subscribed) {
+        run(
+          db,
+          `UPDATE wa_contacts SET free_diagnosis_at = ?, stage = CASE WHEN stage = 'novo' THEN 'teste' ELSE stage END WHERE id = ?`,
+          now,
+          contact.id,
+        );
+      }
+    });
+    return { ok: true, toxicidade_registrada: toxicity, diagnostico_gratis: !subscribed };
+  },
+
+  marcar_feito: (ctx, input) => {
+    const { db } = ctx;
+    const customer = requireCustomer(db, loadContact(db, ctx.contactId));
+    const plant = ownedPlant(db, customer.id, input.planta_id);
+    const today = todayISO();
+    let lembretes = 0;
+    transaction(db, () => {
+      addRecord(db, {
+        plantId: plant.id,
+        kind: 'feito',
+        title: `Feito: ${input.cuidado}`,
+        text: clip(input.observacao, 1000),
+        source: 'cliente',
+      });
+      if (REMINDER_CARE.has(input.cuidado)) {
+        const due = all<{ id: number; frequencyDays: number | null; nextDate: string }>(
+          db,
+          `SELECT id, frequency_days AS frequencyDays, next_date AS nextDate FROM reminders
+            WHERE plant_id = ? AND type = ? AND (frequency_days IS NOT NULL OR done_at IS NULL)`,
+          plant.id,
+          input.cuidado,
+        );
+        for (const r of due) {
+          run(
+            db,
+            'UPDATE reminders SET done_at = ?, next_date = ? WHERE id = ?',
+            today,
+            r.frequencyDays ? addDays(today, r.frequencyDays) : r.nextDate,
+            r.id,
+          );
+          lembretes++;
+        }
+      }
+    });
+    return { ok: true, lembretes_atualizados: lembretes };
+  },
+
+  semana: (ctx) => {
+    const { db } = ctx;
+    const customer = requireCustomer(db, loadContact(db, ctx.contactId));
+    const today = todayISO();
+    const items = all<{ data: string }>(
+      db,
+      `SELECT r.type AS cuidado, r.next_date AS data, pl.id AS planta_id, pl.nickname AS planta
+         FROM reminders r JOIN plants pl ON pl.id = r.plant_id
+        WHERE pl.customer_id = ? AND r.next_date <= ?
+          AND (r.frequency_days IS NOT NULL OR r.done_at IS NULL)
+        ORDER BY r.next_date, r.id`,
+      customer.id,
+      addDays(today, 7),
+    ).map((r) => ({ ...r, atrasado: r.data < today }));
+    return { de: today, ate: addDays(today, 7), cuidados: items };
+  },
+
+  link_pagamento: async (ctx) => {
+    const { db } = ctx;
+    const customer = requireCustomer(db, loadContact(db, ctx.contactId));
+    if (customer.status === 'ativo') return { ok: true, ja_pago: true };
+    const { url } = await ctx.payment.createCheckout({
+      customerId: customer.id,
+      name: customer.name,
+      email: customer.email,
+      plan: customer.plan,
+      cycle: customer.cycle,
+      amountCents: planPrice(customer.plan, customer.cycle),
+    });
+    return url
+      ? { ok: true, link: url }
+      : { ok: false, aviso: 'O link de pagamento ainda não está configurado. Diga que uma sócia envia o link em breve.' };
+  },
+
+  encaminhar_socia: (ctx, input) => {
+    run(
+      ctx.db,
+      'UPDATE wa_contacts SET needs_human = 1, handoff_reason = ? WHERE id = ?',
+      clip(input.motivo, 300) ?? 'sem motivo',
+      ctx.contactId,
+    );
+    return { ok: true, aviso: 'Uma sócia vai assumir esta conversa. Avise o cliente com uma frase curta e não faça mais perguntas.' };
+  },
+};
+
+export const CONSENT_ACCEPT = 'lgpd_aceito';
+export const CONSENT_DECLINE = 'lgpd_recusa';
+
+/** Executor amarrado a um contato. O modelo nunca escolhe de quem são os dados. */
+export function createToolExecutor(ctx: ToolContext): ToolExecutor {
+  return async (name, input) => {
+    if (!(name in S)) return { ok: false, content: JSON.stringify({ erro: `Ferramenta desconhecida: ${name}` }) };
+    const key = name as ToolName;
+    const parsed = S[key].safeParse(input);
+    if (!parsed.success) {
+      return { ok: false, content: JSON.stringify({ erro: 'Entrada inválida.', detalhes: parsed.error.issues.map((i) => i.message) }) };
+    }
+    try {
+      const handler = handlers[key] as (c: ToolContext, i: unknown) => unknown;
+      const result = await handler(ctx, parsed.data);
+      return { ok: true, content: JSON.stringify(result) };
+    } catch (err) {
+      if (err instanceof ToolError) return { ok: false, content: JSON.stringify({ erro: err.message }) };
+      throw err;
+    }
+  };
+}

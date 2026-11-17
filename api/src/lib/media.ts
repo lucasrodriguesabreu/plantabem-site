@@ -1,0 +1,48 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+/**
+ * Fotos recebidas pelo WhatsApp ficam em `<mediaDir>/<contato>/<id da mensagem>.<ext>`.
+ * No banco guardamos só o caminho relativo ao `mediaDir`.
+ */
+
+const EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+export const MIME_BY_EXT: Record<string, string> = Object.fromEntries(Object.entries(EXT).map(([m, e]) => [e, m]));
+
+const safeName = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 160);
+
+export function saveMedia(mediaDir: string, contactId: number, messageId: string, bytes: Uint8Array, mimeType: string): string {
+  const ext = EXT[mimeType.split(';')[0]!.trim().toLowerCase()] ?? 'bin';
+  const rel = path.posix.join(String(contactId), `${safeName(messageId)}.${ext}`);
+  const abs = resolveMedia(mediaDir, rel);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, bytes);
+  return rel;
+}
+
+/** Caminho absoluto de um arquivo de mídia; recusa caminhos que saiam do diretório. */
+export function resolveMedia(mediaDir: string, rel: string): string {
+  const root = path.resolve(mediaDir);
+  const abs = path.resolve(root, rel);
+  if (abs !== root && !abs.startsWith(root + path.sep)) throw new Error('caminho de mídia inválido');
+  return abs;
+}
+
+export function mimeOf(rel: string): string {
+  return MIME_BY_EXT[path.extname(rel).slice(1).toLowerCase()] ?? 'application/octet-stream';
+}
+
+/** Apaga a pasta inteira de um contato (exclusão LGPD). */
+export function deleteContactMedia(mediaDir: string, contactId: number) {
+  fs.rmSync(resolveMedia(mediaDir, String(contactId)), { recursive: true, force: true });
+}
+
+export function deleteMediaFile(mediaDir: string, rel: string) {
+  fs.rmSync(resolveMedia(mediaDir, rel), { force: true });
+}

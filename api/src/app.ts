@@ -10,7 +10,11 @@ import { authRoutes, requireStaff } from './routes/auth.ts';
 import { customerRoutes } from './routes/customers.ts';
 import { metricsRoutes } from './routes/metrics.ts';
 import { publicRoutes } from './routes/public.ts';
+import { conversationRoutes } from './routes/conversations.ts';
 import { recordRoutes } from './routes/records.ts';
+import { WEBHOOK_MAX_BYTES, whatsappWebhookRoutes } from './routes/whatsapp.ts';
+import { KeyedQueue } from './lib/queue.ts';
+import { resumePending, type ConversationDeps } from './services/conversation.ts';
 import { createServices, type Services } from './services/index.ts';
 import type { AppEnv, Deps } from './types.ts';
 
@@ -20,39 +24,40 @@ export interface AppOptions {
   services?: Services;
   /** Limites por IP em janela de 15 min (ajustáveis nos testes). */
   limits?: { signup?: number; login?: number; windowMs?: number };
+  /** Fila das conversas do WhatsApp (os testes passam a sua para esperar o processamento). */
+  queue?: KeyedQueue;
 }
+
+const isWebhook = (path: string) => path.startsWith('/api/webhooks/');
 
 export function createApp(opts: AppOptions) {
   const deps: Deps = { db: opts.db, config: opts.config, services: opts.services ?? createServices(opts.config) };
   const { config } = deps;
   const windowMs = opts.limits?.windowMs ?? 15 * 60 * 1000;
+  const conversation: ConversationDeps = { ...deps, queue: opts.queue ?? new KeyedQueue() };
 
   const app = new Hono<AppEnv>();
   app.onError(onError);
   app.notFound((c) => c.json(errorBody('rota_nao_encontrada', 'Rota não encontrada.'), 404));
 
   app.use('*', secureHeaders());
+  // Webhooks (chamadas servidor a servidor) ficam fora do CORS e têm limite de corpo próprio.
   if (config.webOrigin) {
-    app.use(
-      '/api/*',
-      cors({
-        origin: config.webOrigin,
-        credentials: true,
-        allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-        allowHeaders: ['Content-Type'],
-        maxAge: 600,
-      }),
-    );
+    const corsMw = cors({
+      origin: config.webOrigin,
+      credentials: true,
+      allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowHeaders: ['Content-Type'],
+      maxAge: 600,
+    });
+    app.use('/api/*', (c, next) => (isWebhook(c.req.path) ? next() : corsMw(c, next)));
   }
-  app.use(
-    '/api/*',
-    bodyLimit({
-      maxSize: 64 * 1024,
-      onError: () => {
-        throw new HttpError(413, 'corpo_muito_grande', 'Os dados enviados são grandes demais.');
-      },
-    }),
-  );
+  const tooBig = () => {
+    throw new HttpError(413, 'corpo_muito_grande', 'Os dados enviados são grandes demais.');
+  };
+  const apiLimit = bodyLimit({ maxSize: 64 * 1024, onError: tooBig });
+  const webhookLimit = bodyLimit({ maxSize: WEBHOOK_MAX_BYTES, onError: tooBig });
+  app.use('/api/*', (c, next) => (isWebhook(c.req.path) ? webhookLimit(c, next) : apiLimit(c, next)));
 
   const signupLimiter = rateLimit({
     max: opts.limits?.signup ?? 10,
@@ -71,6 +76,8 @@ export function createApp(opts: AppOptions) {
 
   app.route('/api', publicRoutes(deps, signupLimiter));
   app.route('/api/auth', authRoutes(deps, loginLimiter));
+  // Autenticado pela assinatura da Meta, não pela sessão da equipe.
+  app.route('/api/webhooks/whatsapp', whatsappWebhookRoutes(conversation));
 
   // Tudo abaixo exige sessão da equipe.
   app.use('/api/customers/*', staff);
@@ -81,10 +88,13 @@ export function createApp(opts: AppOptions) {
   app.use('/api/interactions/*', staff);
   app.use('/api/metrics', staff);
   app.use('/api/metrics/*', staff);
+  app.use('/api/whatsapp/*', staff);
 
   app.route('/api/customers', customerRoutes(deps));
   app.route('/api/metrics', metricsRoutes(deps));
   app.route('/api', recordRoutes(deps));
+  app.route('/api/whatsapp', conversationRoutes(conversation));
 
+  resumePending(conversation);
   return app;
 }

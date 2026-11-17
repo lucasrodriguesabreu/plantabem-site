@@ -2,7 +2,7 @@
 
 export const CUSTOMER_COLS = `
   c.id, c.name, c.whatsapp, c.email, c.city, c.status,
-  c.plan, c.cycle, c.notice_day AS noticeDay,
+  c.plan, c.cycle, c.notice_day AS noticeDay, c.source,
   c.start_date AS startDate, c.renewal_date AS renewalDate, c.months_paid AS monthsPaid,
   c.cancel_reason AS cancelReason, c.cancelled_at AS cancelledAt,
   c.lgpd_consent AS lgpdConsent, c.lgpd_consent_at AS lgpdConsentAt,
@@ -10,7 +10,7 @@ export const CUSTOMER_COLS = `
 
 export const PLANT_COLS = `
   pl.id, pl.customer_id AS customerId, pl.nickname, pl.species, pl.light,
-  pl.pot_type AS potType, pl.environment, pl.toxicity, pl.notes,
+  pl.pot_type AS potType, pl.environment, pl.toxicity, pl.notes, pl.health, pl.location,
   pl.created_at AS createdAt, pl.updated_at AS updatedAt`;
 
 export const REMINDER_COLS = `
