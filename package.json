@@ -1,0 +1,14 @@
+{
+  "name": "plantabem",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Site (web/) e API (api/) da Plantabem num servidor só: é assim que roda na Hostinger.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "npm --prefix web ci --include=dev && npm --prefix web run build && npm --prefix api ci --include=dev && npm --prefix api run build",
+    "start": "node server.js"
+  }
+}

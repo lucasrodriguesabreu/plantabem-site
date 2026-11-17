@@ -14,6 +14,7 @@ import { conversationRoutes } from './routes/conversations.ts';
 import { recordRoutes } from './routes/records.ts';
 import { WEBHOOK_MAX_BYTES, whatsappWebhookRoutes } from './routes/whatsapp.ts';
 import { KeyedQueue } from './lib/queue.ts';
+import { mountStaticSite } from './lib/staticSite.ts';
 import { resumePending, type ConversationDeps } from './services/conversation.ts';
 import { createServices, type Services } from './services/index.ts';
 import type { AppEnv, Deps } from './types.ts';
@@ -40,7 +41,8 @@ export function createApp(opts: AppOptions) {
   app.onError(onError);
   app.notFound((c) => c.json(errorBody('rota_nao_encontrada', 'Rota não encontrada.'), 404));
 
-  app.use('*', secureHeaders());
+  // `same-origin-allow-popups`: o botão do Google abre um popup que precisa falar com a página.
+  app.use('*', secureHeaders({ crossOriginOpenerPolicy: 'same-origin-allow-popups' }));
   // Webhooks (chamadas servidor a servidor) ficam fora do CORS e têm limite de corpo próprio.
   if (config.webOrigin) {
     const corsMw = cors({
@@ -94,6 +96,8 @@ export function createApp(opts: AppOptions) {
   app.route('/api/metrics', metricsRoutes(deps));
   app.route('/api', recordRoutes(deps));
   app.route('/api/whatsapp', conversationRoutes(conversation));
+
+  if (config.staticDir) mountStaticSite(app, config.staticDir);
 
   resumePending(conversation);
   return app;
