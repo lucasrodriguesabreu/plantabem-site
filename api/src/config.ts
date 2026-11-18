@@ -48,6 +48,19 @@ export interface Config {
   loginTemplate: string;
   /** Só desenvolvimento: escreve o código de acesso no log quando o WhatsApp está desligado. */
   devLoginCodes: boolean;
+  /**
+   * App isolado (subdomínio `financeiro.plantabem.com.br`) que fala com a API do
+   * Mercado Pago — as credenciais do Mercado Pago nunca entram nesta API. Aqui só
+   * ficam os dois segredos que ligam os dois apps.
+   */
+  financeiro: {
+    /** Base do app de pagamento, ex.: https://financeiro.plantabem.com.br. Vazio = sem checkout online. */
+    checkoutUrl: string;
+    /** Assina o "ticket" do link de checkout (compartilhado com o app financeiro). */
+    linkSecret: string;
+    /** Confere a chamada de volta do app financeiro ao confirmar um pagamento (header x-internal-key). */
+    internalApiKey: string;
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -78,5 +91,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     usdBrl: Number(env.USD_BRL) || 5.5,
     loginTemplate: (env.WHATSAPP_LOGIN_TEMPLATE ?? '').trim(),
     devLoginCodes: env.DEV_LOGIN_CODES === '1',
+    financeiro: {
+      checkoutUrl: (env.FINANCEIRO_URL ?? '').trim().replace(/\/+$/, ''),
+      linkSecret: (env.CHECKOUT_LINK_SECRET ?? '').trim(),
+      internalApiKey: (env.INTERNAL_API_KEY ?? '').trim(),
+    },
   };
 }

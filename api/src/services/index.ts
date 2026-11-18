@@ -1,7 +1,7 @@
 import type { Config } from '../config.ts';
 import { ClaudeAssistant, NoopAssistant, type Assistant } from './assistant.ts';
 import { DisabledGoogleAuth, GoogleIdTokenService, type GoogleAuthService } from './google.ts';
-import { NoopPaymentService, type PaymentService } from './payment.ts';
+import { NoopPaymentService, RedirectPaymentService, type PaymentService } from './payment.ts';
 import { CloudApiWhatsAppService, NoopWhatsAppService, type WhatsAppService } from './whatsapp.ts';
 
 export interface Services {
@@ -14,13 +14,18 @@ export interface Services {
 /** Usa as integrações reais quando as variáveis existem; senão, as "noop". */
 export function createServices(config: Config): Services {
   const wa = config.whatsapp;
+  const fin = config.financeiro;
   return {
     whatsapp:
       wa.token && wa.phoneNumberId
         ? new CloudApiWhatsAppService({ token: wa.token, phoneNumberId: wa.phoneNumberId, graphVersion: wa.graphVersion })
         : new NoopWhatsAppService(),
-    payment: new NoopPaymentService(config.paymentLink),
+    payment:
+      fin.checkoutUrl && fin.linkSecret
+        ? new RedirectPaymentService(fin.checkoutUrl, fin.linkSecret)
+        : new NoopPaymentService(config.paymentLink),
     assistant: config.anthropicApiKey ? new ClaudeAssistant({ apiKey: config.anthropicApiKey }) : new NoopAssistant(),
     google: config.googleClientId ? new GoogleIdTokenService(config.googleClientId) : new DisabledGoogleAuth(),
   };
 }
+

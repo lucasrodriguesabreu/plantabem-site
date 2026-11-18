@@ -8,6 +8,7 @@ import { HttpError, errorBody, onError } from './lib/errors.ts';
 import { rateLimit } from './lib/rateLimit.ts';
 import { authRoutes, requireStaff } from './routes/auth.ts';
 import { customerRoutes } from './routes/customers.ts';
+import { internalAuth, internalRoutes } from './routes/internal.ts';
 import { metricsRoutes } from './routes/metrics.ts';
 import { publicRoutes } from './routes/public.ts';
 import { conversationRoutes } from './routes/conversations.ts';
@@ -89,6 +90,9 @@ export function createApp(opts: AppOptions) {
   app.route('/api/me', meRoutes(deps, customerLoginLimiter));
   // Autenticado pela assinatura da Meta, não pela sessão da equipe.
   app.route('/api/webhooks/whatsapp', whatsappWebhookRoutes(conversation));
+  // Chamada de servidor a servidor do app financeiro (confirma pagamento); autenticado por x-internal-key.
+  app.use('/api/internal/*', internalAuth(config));
+  app.route('/api/internal', internalRoutes(deps));
 
   // Tudo abaixo exige sessão da equipe.
   app.use('/api/customers/*', staff);

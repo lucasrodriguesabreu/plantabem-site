@@ -9,6 +9,7 @@ O jardineiro de bolso: uma IA própria acompanha as plantas do cliente pelo What
 | `brand/` | Identidade “Folhinha de Parede”: logo (SVG e PNG), avatar do WhatsApp, ícones, manual `Plantabem-Assinatura-de-Marca.pdf`, imagem de compartilhamento, anúncios do diagnóstico grátis (1:1, 4:5, 9:16), brief de fotografia e os scripts que geram tudo. Cores e ícones vêm de `brand/scripts/marca.mjs` |
 | `web/` | Site em React + Vite + TypeScript: página de venda, cadastro com plano/ciclo/dia do aviso, confirmação, termos, privacidade, créditos e painel da equipe (`/painel`) |
 | `api/` | API em Node + Hono + SQLite: cadastro, login da equipe, clientes, plantas, lembretes, atendimentos, métricas e exclusão LGPD. Detalhes em `api/README.md` |
+| `financeiro/` | App isolado (subdomínio `financeiro.plantabem.com.br`): checkout do Mercado Pago (cartão e Pix) e extrato das transações. Detalhes em `financeiro/README.md` |
 | `PRODUCT.md`, `DESIGN.md` | Fatos do produto e sistema visual |
 
 ## Rodar localmente
@@ -32,7 +33,23 @@ O Vite encaminha `/api` para a API local. O painel fica em http://localhost:5173
 ## Ainda não ligado
 
 - **WhatsApp:** quando houver número, preencha `WHATSAPP_NUMBER` em `api/.env` (só dígitos, com 55 e DDD). O site passa a mostrar o botão "Abrir o WhatsApp". A integração automática entra em `api/src/services/whatsapp.ts`.
-- **Pagamento:** quando houver o link de cobrança recorrente, preencha `PAYMENT_LINK`. A integração com o intermediador entra em `api/src/services/payment.ts`. Até lá, a equipe ativa e renova clientes pelo painel.
+
+## Pagamento (Mercado Pago)
+
+Cartão de crédito e Pix com QR code, pelo app isolado `financeiro/` (subdomínio
+`financeiro.plantabem.com.br`, pasta `/financeiro` na hospedagem) — só ele tem
+as credenciais do Mercado Pago. Passo a passo de configuração e deploy em
+`financeiro/README.md`. Resumo:
+
+1. Suba o app `financeiro/` no subdomínio, com as credenciais do Mercado Pago
+   (`MP_ACCESS_TOKEN`, `MP_PUBLIC_KEY`, `MP_WEBHOOK_SECRET`) e os dois segredos
+   compartilhados com a API (`CHECKOUT_LINK_SECRET`, `INTERNAL_API_KEY`).
+2. Na API (`api/.env`), defina os MESMOS dois segredos e `FINANCEIRO_URL`.
+3. Pronto: `POST /api/signup` passa a devolver o link de checkout de verdade
+   (`Done.tsx` já mostra esse link), e pagamento aprovado ativa o cliente sozinho.
+
+Sem essas variáveis, cai no modo antigo: link fixo (`PAYMENT_LINK`) e ativação
+manual pelo painel.
 
 ## Produção (Hostinger)
 
@@ -50,6 +67,12 @@ Configuração em **Implantações → Configurações e reimplantação**:
 | Comando de construção | `npm run build` (compila a API e constrói `../web`; falha se não achar `web/`) |
 | Diretório de saída | vazio |
 | Arquivo de entrada | `server.js` (ou seja, `api/server.js`) |
+
+**O app `financeiro/` é um segundo Web app Node.js, separado**, apontando para o
+subdomínio `financeiro.plantabem.com.br` (diretório raiz `financeiro`, arquivo de
+entrada `server.js`, mesmas versão do Node e comando de build `npm run build`).
+Ver `financeiro/README.md`.
+
 
 A Hostinger publica só a pasta `api/` e carrega a entrada com `require()` (LiteSpeed):
 por isso o build copia o site para `api/public` e o `api/server.js` não usa `await`

@@ -1,12 +1,13 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { all, get, run, transaction } from '../db.ts';
-import { addDays, monthStartISO, nowISO, todayISO } from '../lib/dates.ts';
+import { activateCustomer, renewCustomer } from '../lib/billing.ts';
+import { monthStartISO, nowISO, todayISO } from '../lib/dates.ts';
 import { HttpError, notFound, parseId, parseJson, parseQuery } from '../lib/errors.ts';
 import { CUSTOMER_COLS, INTERACTION_COLS, PLANT_COLS, REMINDER_COLS, customerOut, plain } from '../lib/mappers.ts';
 import { dateISO, interactionInput, plantCreateInput } from '../lib/schemas.ts';
 import { purgeContacts } from './conversations.ts';
-import { CYCLE_DAYS, CYCLE_MONTHS, PLAN_TABLE } from '../plans.ts';
+import { PLAN_TABLE } from '../plans.ts';
 import { CUSTOMER_STATUS, type AppEnv, type Cycle, type Deps, type PlanId } from '../types.ts';
 
 const listQuery = z.object({
@@ -156,18 +157,7 @@ export function customerRoutes({ db, config }: Deps) {
     } else if (input.status === 'ativo') {
       // 1ª ativação: marca início e o 1º ciclo pago (1 mês no mensal, 12 no anual);
       // a renovação vence 30 ou 365 dias depois, conforme o ciclo.
-      const startDate = current.startDate ?? input.startDate ?? todayISO();
-      const renewalDate = current.renewalDate ?? addDays(startDate, CYCLE_DAYS[current.cycle]);
-      run(
-        db,
-        `UPDATE customers SET status = 'ativo', start_date = ?, renewal_date = ?, months_paid = MAX(months_paid, ?),
-                cancel_reason = NULL, cancelled_at = NULL, updated_at = ? WHERE id = ?`,
-        startDate,
-        renewalDate,
-        CYCLE_MONTHS[current.cycle],
-        now,
-        id,
-      );
+      activateCustomer(db, id, input.startDate);
     } else {
       run(db, `UPDATE customers SET status = 'aguardando_pagamento', updated_at = ? WHERE id = ?`, now, id);
     }
@@ -181,15 +171,7 @@ export function customerRoutes({ db, config }: Deps) {
     if (current.status !== 'ativo') {
       throw new HttpError(409, 'status_invalido', 'Só é possível renovar clientes ativos.');
     }
-    const base = current.renewalDate ?? todayISO();
-    run(
-      db,
-      'UPDATE customers SET months_paid = months_paid + ?, renewal_date = ?, updated_at = ? WHERE id = ?',
-      CYCLE_MONTHS[current.cycle],
-      addDays(base, CYCLE_DAYS[current.cycle]),
-      nowISO(),
-      id,
-    );
+    renewCustomer(db, id);
     return c.json({ customer: customerOut(loadCustomer(id)) });
   });
 

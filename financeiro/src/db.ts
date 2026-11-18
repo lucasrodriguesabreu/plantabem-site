@@ -1,0 +1,120 @@
+import mysql, { type PoolConnection, type ResultSetHeader, type RowDataPacket } from 'mysql2/promise';
+
+/**
+ * MySQL (hospedagem) em vez do SQLite embutido: os dados de pagamento e
+ * transações do Mercado Pago precisam sobreviver num banco próprio, fora do
+ * disco de cada deploy. A conexão (`DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`/
+ * `DB_PASSWORD`) só existe como variável de ambiente — nunca em código.
+ */
+export type DB = mysql.Pool;
+
+export interface MysqlOptions {
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+}
+
+/** Cada item é a lista de comandos (DDL) daquela versão — roda uma vez só, em ordem. */
+export const MIGRATIONS: string[][] = [
+  [
+    `CREATE TABLE IF NOT EXISTS payments (
+      id                 INT AUTO_INCREMENT PRIMARY KEY,
+      customer_id        INT NOT NULL,
+      mp_payment_id      VARCHAR(64) NOT NULL,
+      status             VARCHAR(40) NOT NULL,
+      status_detail      VARCHAR(100) NULL,
+      payment_method_id  VARCHAR(40) NULL,
+      payment_type_id    VARCHAR(20) NULL,
+      amount_cents       INT NOT NULL DEFAULT 0,
+      installments       INT NULL,
+      plan               VARCHAR(20) NOT NULL,
+      cycle              VARCHAR(10) NOT NULL,
+      payer_email        VARCHAR(200) NULL,
+      date_created       VARCHAR(40) NULL,
+      date_approved      VARCHAR(40) NULL,
+      notified_at        VARCHAR(40) NULL,
+      created_at         VARCHAR(40) NOT NULL,
+      updated_at         VARCHAR(40) NOT NULL,
+      UNIQUE KEY uq_payments_mp_payment_id (mp_payment_id),
+      KEY idx_payments_customer (customer_id),
+      KEY idx_payments_status (status),
+      KEY idx_payments_created (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS admin_sessions (
+      token_hash  VARCHAR(64) PRIMARY KEY,
+      created_at  VARCHAR(40) NOT NULL,
+      expires_at  VARCHAR(40) NOT NULL,
+      KEY idx_admin_sessions_expires (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  ],
+];
+
+export async function openDb(opts: MysqlOptions): Promise<DB> {
+  const pool = mysql.createPool({
+    host: opts.host,
+    port: opts.port,
+    database: opts.database,
+    user: opts.user,
+    password: opts.password,
+    waitForConnections: true,
+    connectionLimit: 10,
+    dateStrings: true,
+  });
+  await migrate(pool);
+  return pool;
+}
+
+async function migrate(db: DB): Promise<void> {
+  await db.query(
+    `CREATE TABLE IF NOT EXISTS schema_migrations (version INT PRIMARY KEY, applied_at VARCHAR(40) NOT NULL)`,
+  );
+  const [rows] = await db.query<RowDataPacket[]>('SELECT MAX(version) AS v FROM schema_migrations');
+  const applied = (rows[0]?.v as number | null) ?? -1;
+  for (let v = applied + 1; v < MIGRATIONS.length; v++) {
+    for (const stmt of MIGRATIONS[v]!) await db.query(stmt);
+    await db.query('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)', [v, new Date().toISOString()]);
+  }
+}
+
+export async function transaction<T>(db: DB, fn: (conn: PoolConnection) => Promise<T>): Promise<T> {
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const result = await fn(conn);
+    await conn.commit();
+    return result;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+/** Converte `undefined` para `null` (o driver recusa `undefined` nos parâmetros). */
+export function p(...values: unknown[]): unknown[] {
+  return values.map((v) => (v === undefined ? null : v));
+}
+
+export async function all<T>(db: DB, sql: string, ...params: unknown[]): Promise<T[]> {
+  const [rows] = await db.query<RowDataPacket[]>(sql, p(...params));
+  return rows as T[];
+}
+
+export async function get<T>(db: DB, sql: string, ...params: unknown[]): Promise<T | undefined> {
+  const [rows] = await db.query<RowDataPacket[]>(sql, p(...params));
+  return rows[0] as T | undefined;
+}
+
+export interface RunResult {
+  changes: number;
+  lastInsertRowid: number;
+}
+
+export async function run(db: DB, sql: string, ...params: unknown[]): Promise<RunResult> {
+  const [result] = await db.query<ResultSetHeader>(sql, p(...params));
+  return { changes: result.affectedRows, lastInsertRowid: result.insertId };
+}
+

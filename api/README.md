@@ -196,15 +196,24 @@ futuro. O cadastro só com e-mail continua igual.
    redirecionamento.
 4. Copie o **ID do cliente** para `GOOGLE_CLIENT_ID` e reinicie a API.
 
-## Pagamento (ainda não ligado)
+## Pagamento
 
-`src/services/payment.ts` — interface `PaymentService`; a atual
-(`NoopPaymentService`) devolve o `PAYMENT_LINK` fixo. As implementações são
-escolhidas em `src/services/index.ts`.
+`src/services/payment.ts` — interface `PaymentService`, escolhida em
+`src/services/index.ts`:
 
-Enquanto não há pagamento integrado, a equipe ativa o cliente
-(`PATCH /api/customers/:id/status` → `ativo`) e registra cada renovação
-(`POST /api/customers/:id/renew`) pelo painel.
+- Com `FINANCEIRO_URL` e `CHECKOUT_LINK_SECRET` definidos, usa
+  `RedirectPaymentService`: assina um "ticket" (cliente, plano, ciclo, nome,
+  e-mail; expira em 30 min) e devolve a URL `https://financeiro.../checkout?t=...`.
+  Quem fala com o Mercado Pago é o app **`financeiro/`** (subdomínio isolado,
+  só ele tem as credenciais) — ver `financeiro/README.md`.
+- Sem essas variáveis, usa `NoopPaymentService` (devolve o `PAYMENT_LINK` fixo);
+  a equipe ativa o cliente manualmente (`PATCH /api/customers/:id/status` →
+  `ativo`) e registra cada renovação (`POST /api/customers/:id/renew`) pelo painel.
+
+Quando o Mercado Pago aprova um pagamento, o app financeiro chama de volta
+`POST /api/internal/payments/confirm` (header `x-internal-key: INTERNAL_API_KEY`),
+que ativa (1ª vez) ou renova (depois) o cliente — mesma lógica de
+`src/lib/billing.ts` usada pelo painel.
 
 ## Erros
 

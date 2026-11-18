@@ -5,6 +5,7 @@ dist/
 !.env.example
 .DS_Store
 api/data/
+financeiro/data/
 *.db
 *.db-shm
 *.db-wal
