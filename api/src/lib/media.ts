@@ -15,6 +15,9 @@ const EXT: Record<string, string> = {
 
 export const MIME_BY_EXT: Record<string, string> = Object.fromEntries(Object.entries(EXT).map(([m, e]) => [e, m]));
 
+/** Foto maior que isso é recusada (o WhatsApp comprime, então uma foto normal fica bem abaixo). */
+export const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
+
 const safeName = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 160);
 
 export function saveMedia(mediaDir: string, contactId: number, messageId: string, bytes: Uint8Array, mimeType: string): string {

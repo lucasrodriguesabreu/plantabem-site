@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { all, get, run, type DB } from '../db.ts';
 import { nowISO, todayISO } from '../lib/dates.ts';
-import { mimeOf, resolveMedia, saveMedia } from '../lib/media.ts';
+import { MAX_MEDIA_BYTES, mimeOf, resolveMedia, saveMedia } from '../lib/media.ts';
 import type { KeyedQueue } from '../lib/queue.ts';
 import type { Config } from '../config.ts';
 import type { AssistantTurn, ImageMediaType } from './assistant.ts';
@@ -15,6 +15,7 @@ import {
 } from './assistantTools.ts';
 import type { Services } from './index.ts';
 import type { WaButton } from './whatsapp.ts';
+import { MediaTooLargeError } from './whatsapp.ts';
 
 /**
  * Processa as mensagens recebidas, uma por vez por contato:
@@ -160,7 +161,38 @@ const ONLY_TEXT_AND_PHOTO =
   'Por enquanto eu entendo só texto e foto. Pode me mandar por escrito ou uma foto da planta? 🌿';
 const FALLBACK_ERROR =
   'Tive um problema para responder agora. Já avisei a equipe, e uma das sócias continua com você por aqui.';
+const PHOTO_TOO_BIG = 'Essa foto ficou grande demais para eu abrir. Pode mandar de novo, de preferência pelo próprio WhatsApp, sem enviar como documento? 🌿';
 const HANDOFF_NOTICE = 'Vou passar sua mensagem para uma das sócias, que continua com você por aqui.';
+
+const PHOTO_WINDOW_MS = 30 * 60 * 1000;
+const MAX_PHOTOS_PER_ROUND = 3;
+
+/**
+ * Fotos que a IA avalia nesta rodada: a atual e até 2 enviadas pelo mesmo contato nos últimos
+ * 30 minutos que ainda não entraram em nenhum diagnóstico. A atual vem por último.
+ */
+function roundPhotos(db: DB, contactId: number, messageId: number, current: string | null): string[] {
+  if (!current) return [];
+  const used = new Set<string>();
+  for (const d of all<{ mediaPaths: string }>(db, 'SELECT media_paths AS mediaPaths FROM wa_diagnoses WHERE contact_id = ?', contactId)) {
+    for (const p of JSON.parse(d.mediaPaths) as string[]) used.add(p);
+  }
+  const since = new Date(Date.now() - PHOTO_WINDOW_MS).toISOString();
+  const earlier = all<{ mediaPath: string }>(
+    db,
+    `SELECT media_path AS mediaPath FROM wa_messages
+      WHERE contact_id = ? AND id < ? AND direction = 'in' AND type = 'image' AND media_path IS NOT NULL AND created_at >= ?
+      ORDER BY id DESC LIMIT 10`,
+    contactId,
+    messageId,
+    since,
+  )
+    .map((r) => r.mediaPath)
+    .filter((p) => !used.has(p))
+    .slice(0, MAX_PHOTOS_PER_ROUND - 1)
+    .reverse();
+  return [...earlier, current];
+}
 
 async function processMessage(deps: ConversationDeps, messageId: number): Promise<void> {
   const { db, services, config } = deps;
@@ -205,28 +237,53 @@ async function processMessage(deps: ConversationDeps, messageId: number): Promis
     // Foto: baixa da Meta e guarda em disco (só depois do aceite).
     let mediaPath = msg.mediaPath;
     if (msg.type === 'image' && msg.mediaId && !mediaPath) {
-      const media = await services.whatsapp.downloadMedia(msg.mediaId);
-      mediaPath = saveMedia(config.mediaDir, contact.id, msg.waMessageId ?? `m${msg.id}`, media.bytes, media.mimeType);
-      run(db, 'UPDATE wa_messages SET media_path = ? WHERE id = ?', mediaPath, msg.id);
+      try {
+        const media = await services.whatsapp.downloadMedia(msg.mediaId);
+        if (media.bytes.length > MAX_MEDIA_BYTES) throw new MediaTooLargeError();
+        mediaPath = saveMedia(config.mediaDir, contact.id, msg.waMessageId ?? `m${msg.id}`, media.bytes, media.mimeType);
+        run(db, 'UPDATE wa_messages SET media_path = ? WHERE id = ?', mediaPath, msg.id);
+      } catch (err) {
+        if (!(err instanceof MediaTooLargeError)) throw err;
+        await sendAndRecord(deps, contact.id, { text: PHOTO_TOO_BIG }, 'ia');
+        return;
+      }
     }
-    let image: AssistantTurn['message']['image'] = null;
-    if (mediaPath) {
-      const mediaType = mimeOf(mediaPath) as ImageMediaType;
-      if (IMAGE_TYPES.has(mediaType)) {
-        image = { mediaType, base64: fs.readFileSync(resolveMedia(config.mediaDir, mediaPath)).toString('base64') };
+
+    // Várias fotos em sequência valem uma resposta só: se já chegou outra foto deste contato
+    // esperando na fila, esta só fica guardada e quem responde é a última.
+    if (msg.type === 'image' && mediaPath) {
+      const newer = get<{ id: number }>(
+        db,
+        `SELECT id FROM wa_messages
+          WHERE contact_id = ? AND id > ? AND direction = 'in' AND type = 'image' AND processed_at IS NULL LIMIT 1`,
+        contact.id,
+        msg.id,
+      );
+      if (newer) return;
+    }
+
+    const mediaPaths = roundPhotos(db, contact.id, msg.id, mediaPath);
+    const images: AssistantTurn['message']['images'] = [];
+    for (const rel of mediaPaths) {
+      const mediaType = mimeOf(rel) as ImageMediaType;
+      if (!IMAGE_TYPES.has(mediaType)) continue;
+      try {
+        images.push({ mediaType, base64: fs.readFileSync(resolveMedia(config.mediaDir, rel)).toString('base64') });
+      } catch {
+        // arquivo apagado (ex.: pedido LGPD): segue sem essa foto
       }
     }
 
     const turn: AssistantTurn = {
       context: contextText(db, contact.id),
       history: historyFor(db, contact.id, msg.id),
-      message: { text: msg.type === 'interactive' ? `[tocou o botão] ${msg.body ?? ''}` : msg.body, image },
+      message: { text: msg.type === 'interactive' ? `[tocou o botão] ${msg.body ?? ''}` : msg.body, images },
     };
     const tools = createToolExecutor({
       db,
       payment: services.payment,
       contactId: contact.id,
-      inbound: { waMessageId: msg.waMessageId, mediaPath },
+      inbound: { waMessageId: msg.waMessageId, mediaPath, mediaPaths },
     });
     const result = await services.assistant.respond(turn, tools);
 

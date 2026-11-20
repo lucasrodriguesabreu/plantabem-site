@@ -476,6 +476,21 @@ fieldset.campo legend {
   flex-shrink: 0;
   text-align: right;
 }
+.diagnosticos {
+  display: grid;
+  gap: 12px;
+}
+.diagnostico {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid #d8d6cc;
+}
+.diagnostico-fotos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .historico-foto {
   width: 48px;
   height: 48px;

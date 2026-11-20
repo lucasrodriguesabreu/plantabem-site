@@ -46,6 +46,11 @@ export interface Config {
    * da área do cliente. Vazio = manda texto comum, que só chega dentro da janela de 24 h.
    */
   loginTemplate: string;
+  /**
+   * Modelo aprovado na Meta (categoria "utilidade") do aviso semanal, com {{1}} = nome
+   * e {{2}} = resumo da semana. Vazio = só avisa quem falou com a Plantabem nas últimas 24 h.
+   */
+  noticeTemplate: string;
   /** Só desenvolvimento: escreve o código de acesso no log quando o WhatsApp está desligado. */
   devLoginCodes: boolean;
   /**
@@ -90,6 +95,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     signupTicketSecret: (env.SIGNUP_TICKET_SECRET ?? '').trim() || crypto.randomBytes(32).toString('hex'),
     usdBrl: Number(env.USD_BRL) || 5.5,
     loginTemplate: (env.WHATSAPP_LOGIN_TEMPLATE ?? '').trim(),
+    noticeTemplate: (env.WHATSAPP_NOTICE_TEMPLATE ?? '').trim(),
     devLoginCodes: env.DEV_LOGIN_CODES === '1',
     financeiro: {
       checkoutUrl: (env.FINANCEIRO_URL ?? '').trim().replace(/\/+$/, ''),

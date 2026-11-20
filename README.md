@@ -32,7 +32,7 @@ O Vite encaminha `/api` para a API local. O painel fica em http://localhost:5173
 
 ## Ainda não ligado
 
-- **WhatsApp:** quando houver número, preencha `WHATSAPP_NUMBER` em `api/.env` (só dígitos, com 55 e DDD). O site passa a mostrar o botão "Abrir o WhatsApp". A integração automática entra em `api/src/services/whatsapp.ts`.
+- **WhatsApp:** o número oficial é o 51 99133-6950, na Cloud API da Meta. Em produção, preencha `WHATSAPP_NUMBER=5551991336950` (botão "Abrir o WhatsApp" do site), as chaves `WHATSAPP_*` e `ANTHROPIC_API_KEY` em `api/.env`, configure o webhook e agende o aviso semanal; o passo a passo está em `api/README.md` (seção "WhatsApp com IA").
 
 ## Pagamento (Mercado Pago)
 

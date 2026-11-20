@@ -12,6 +12,7 @@ import { KeyedQueue } from '../src/lib/queue.ts';
 import type { Assistant, AssistantResult, AssistantTurn } from '../src/services/assistant.ts';
 import { TOOL_DEFINITIONS, createToolExecutor, type ToolExecutor } from '../src/services/assistantTools.ts';
 import { DisabledGoogleAuth } from '../src/services/google.ts';
+import { runWeeklyNotices } from '../src/services/notices.ts';
 import { NoopWhatsAppService } from '../src/services/whatsapp.ts';
 
 const SECRET = 'segredo-do-app';
@@ -274,9 +275,9 @@ describe('conversa com a IA (Claude falso)', () => {
 
     // 3. Foto: diagnóstico grátis.
     assistant.steps.push(async (turn, tools) => {
-      assert.ok(turn.message.image, 'a foto chega em base64');
-      assert.equal(turn.message.image!.mediaType, 'image/jpeg');
-      assert.equal(Buffer.from(turn.message.image!.base64, 'base64').length, JPEG.length);
+      assert.equal(turn.message.images.length, 1, 'a foto chega em base64');
+      assert.equal(turn.message.images[0]!.mediaType, 'image/jpeg');
+      assert.equal(Buffer.from(turn.message.images[0]!.base64, 'base64').length, JPEG.length);
       const r = await tools('registrar_diagnostico', {
         planta_id: null,
         estado: 'atencao',
@@ -330,6 +331,7 @@ describe('conversa com a IA (Claude falso)', () => {
         vaso: 'plástico com furo',
         lugar: 'sala, perto da janela',
         usar_foto_atual: true,
+        usar_diagnostico_gratis: false,
       });
       assert.ok(r.ok, r.content);
       return 'Cadastrei a Costela da sala!';
@@ -378,6 +380,7 @@ describe('conversa com a IA (Claude falso)', () => {
       vaso: 'barro',
       lugar: null,
       usar_foto_atual: false,
+      usar_diagnostico_gratis: false,
     });
     assert.equal(r.ok, false);
     assert.match(JSON.parse(r.content).erro, /Vaso.*5.*Varanda/s);
@@ -389,7 +392,7 @@ describe('conversa com a IA (Claude falso)', () => {
     );
     const r2 = await createToolExecutor({ db: ctx.db, payment: ctx.services.payment, contactId: stranger, inbound: null })(
       'cadastrar_planta',
-      { apelido: 'X', especie: null, luz: 'sombra', ambiente: 'dentro', vaso: 'barro', lugar: null, usar_foto_atual: false },
+      { apelido: 'X', especie: null, luz: 'sombra', ambiente: 'dentro', vaso: 'barro', lugar: null, usar_foto_atual: false, usar_diagnostico_gratis: false },
     );
     assert.equal(r2.ok, false);
   });
@@ -474,6 +477,7 @@ describe('conversa com a IA (Claude falso)', () => {
         vaso: 'cerâmica',
         lugar: 'quarto',
         usar_foto_atual: true,
+        usar_diagnostico_gratis: false,
       });
       await tools('registrar_diagnostico', { planta_id: null, estado: 'analise', toxicidade: 'segura', titulo: 'Em análise', orientacao: 'Mande outra foto.' });
       return 'Cadastrei!';
@@ -536,7 +540,7 @@ describe('ClaudeAssistant (cliente do SDK falso, sem rede)', () => {
       {
         context: 'Contexto do sistema',
         history: [{ role: 'assistant', text: 'Oi!' }],
-        message: { text: 'olha', image: { base64: 'AAAA', mediaType: 'image/jpeg' } },
+        message: { text: 'olha', images: [{ base64: 'AAAA', mediaType: 'image/jpeg' }] },
       },
       async (name) => {
         toolCalls.push(name);
@@ -563,5 +567,198 @@ describe('ClaudeAssistant (cliente do SDK falso, sem rede)', () => {
     assert.equal(last.role, 'user');
     assert.equal(last.content[0].type, 'tool_result');
     assert.equal(last.content[0].tool_use_id, 'tu_1');
+  });
+});
+
+describe('foto guiada: várias fotos, diagnóstico guardado e foto grande', () => {
+  let ctx: Ctx;
+  beforeEach(() => (ctx = setup()));
+
+  test('duas fotos em sequência viram uma resposta com as duas imagens, ligadas à planta', async () => {
+    const { db, assistant, whatsapp } = ctx;
+    whatsapp.media.set('F1', { bytes: JPEG, mimeType: 'image/jpeg' });
+    whatsapp.media.set('F2', { bytes: JPEG, mimeType: 'image/jpeg' });
+    const { customerId, contactId } = linkedCustomer(db, PHONE);
+    const plantId = addPlant(db, customerId, 'Costela');
+
+    assistant.steps.push(async (turn, tools) => {
+      assert.equal(turn.message.images.length, 2, 'a IA vê as duas fotos de uma vez');
+      const r = await tools('registrar_diagnostico', {
+        planta_id: plantId, estado: 'atencao', toxicidade: 'incerta', titulo: 'Folha amarela', orientacao: 'Regue menos.',
+      });
+      assert.ok(r.ok);
+      return 'Avaliei as duas fotos.';
+    });
+    const before = whatsapp.sent.length;
+    await send(ctx, msg.image('F1', 'inteira'), msg.image('F2', 'de perto'));
+
+    assert.equal(assistant.turns.length, 1, 'uma chamada à IA só');
+    assert.equal(whatsapp.sent.length - before, 1, 'uma resposta só');
+    assert.equal(count(db, 'SELECT COUNT(*) AS n FROM plant_photos WHERE plant_id = ?', plantId), 2);
+    const d = get<{ mediaPaths: string; plantId: number }>(db, 'SELECT media_paths AS mediaPaths, plant_id AS plantId FROM wa_diagnoses WHERE contact_id = ?', contactId)!;
+    assert.equal(JSON.parse(d.mediaPaths).length, 2);
+    assert.equal(d.plantId, plantId);
+    assert.equal(count(db, 'SELECT COUNT(*) AS n FROM wa_messages WHERE contact_id = ? AND direction = ? AND processed_at IS NOT NULL', contactId, 'in'), 2);
+  });
+
+  test('o diagnóstico grátis fica guardado e entra na ficha quando a planta é cadastrada', async () => {
+    const { db, assistant, whatsapp } = ctx;
+    whatsapp.media.set('G1', { bytes: JPEG, mimeType: 'image/jpeg' });
+    await consented(ctx);
+    assistant.steps.push(async (_t, tools) => {
+      await tools('registrar_diagnostico', {
+        planta_id: null, estado: 'atencao', toxicidade: 'incerta', titulo: 'Excesso de rega', orientacao: 'Espere a terra secar.',
+      });
+      return 'Diagnóstico feito.';
+    });
+    await send(ctx, msg.image('G1', 'minha planta'));
+    const contact = contactOf(db)!;
+    const free = get<{ id: number; plantId: number | null; title: string }>(db, 'SELECT id, plant_id AS plantId, title FROM wa_diagnoses WHERE contact_id = ?', contact.id)!;
+    assert.equal(free.plantId, null);
+    assert.equal(free.title, 'Excesso de rega');
+
+    // Vira cliente (atalho) e cadastra a planta usando o diagnóstico grátis.
+    const now = new Date().toISOString();
+    const customerId = Number(
+      run(db, `INSERT INTO customers (name, whatsapp, city, plan, cycle, notice_day, status, lgpd_consent, lgpd_consent_at, created_at, updated_at)
+               VALUES ('Maria', '11987654321', 'SP', 'vaso', 'mensal', 'seg', 'ativo', 1, ?, ?, ?)`, now, now, now).lastInsertRowid,
+    );
+    run(db, `UPDATE wa_contacts SET customer_id = ?, stage = 'cliente' WHERE id = ?`, customerId, contact.id);
+    const tools = createToolExecutor({ db, payment: ctx.services.payment, contactId: contact.id, inbound: null });
+    const r = await tools('cadastrar_planta', {
+      apelido: 'Costela', especie: null, luz: 'sombra', ambiente: 'dentro', vaso: 'barro', lugar: 'sala',
+      usar_foto_atual: false, usar_diagnostico_gratis: true,
+    });
+    assert.ok(r.ok, r.content);
+    const plantId = JSON.parse(r.content).planta_id as number;
+    assert.equal(count(db, 'SELECT COUNT(*) AS n FROM plant_photos WHERE plant_id = ?', plantId), 1);
+    assert.equal(count(db, `SELECT COUNT(*) AS n FROM plant_records WHERE plant_id = ? AND kind = 'diagnostico' AND photo_id IS NOT NULL`, plantId), 1);
+    assert.equal(get<{ health: string }>(db, 'SELECT health FROM plants WHERE id = ?', plantId)!.health, 'atencao');
+    assert.equal(get<{ plantId: number }>(db, 'SELECT plant_id AS plantId FROM wa_diagnoses WHERE id = ?', free.id)!.plantId, plantId);
+  });
+
+  test('o painel recebe os diagnósticos com as fotos avaliadas', async () => {
+    const { db, assistant, whatsapp } = ctx;
+    whatsapp.media.set('P1', { bytes: JPEG, mimeType: 'image/jpeg' });
+    await consented(ctx);
+    assistant.steps.push(async (_t, tools) => {
+      await tools('registrar_diagnostico', { planta_id: null, estado: 'bem', toxicidade: 'incerta', titulo: 'Tudo certo', orientacao: 'Siga assim.' });
+      return 'Pronto.';
+    });
+    await send(ctx, msg.image('P1'));
+    const cookie = await staffCookie(ctx);
+    const res = await ctx.app.request(`/api/whatsapp/contacts/${contactOf(db)!.id}/messages`, { headers: { cookie } });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.diagnoses.length, 1);
+    assert.equal(body.diagnoses[0].title, 'Tudo certo');
+    assert.equal(body.diagnoses[0].plantId, null);
+    assert.equal(body.diagnoses[0].photoUrls.length, 1);
+    assert.match(body.diagnoses[0].photoUrls[0], /^\/api\/whatsapp\/messages\/\d+\/media$/);
+  });
+
+  test('foto grande demais: avisa o cliente, não chama a IA e não passa para a sócia', async () => {
+    const { db, whatsapp } = ctx;
+    whatsapp.media.set('BIG', { bytes: new Uint8Array(10 * 1024 * 1024 + 1), mimeType: 'image/jpeg' });
+    await consented(ctx);
+    const before = whatsapp.sent.length;
+    await send(ctx, msg.image('BIG'));
+    assert.equal(ctx.assistant.turns.length, 1, 'só a conversa do consentimento chamou a IA');
+    assert.equal(whatsapp.sent.length - before, 1);
+    assert.match((whatsapp.sent.at(-1) as { text: string }).text, /grande demais/);
+    assert.equal(contactOf(db)!.needsHuman, 0);
+  });
+});
+
+describe('cuidados e avisos da semana', () => {
+  let ctx: Ctx;
+  beforeEach(() => (ctx = setup()));
+  // Segunda-feira, 10 h em São Paulo.
+  const MONDAY = new Date('2026-11-23T13:00:00Z');
+
+  const deps = (noticeTemplate: string) =>
+    ({ db: ctx.db, services: ctx.services as never, config: { ...loadConfig({}), noticeTemplate }, queue: ctx.queue });
+
+  function seed(opts: { inboundAgoHours: number; day?: string }) {
+    const { customerId, contactId } = linkedCustomer(ctx.db, PHONE);
+    const plantId = addPlant(ctx.db, customerId, 'Costela');
+    run(ctx.db, 'UPDATE customers SET notice_day = ? WHERE id = ?', opts.day ?? 'seg', customerId);
+    run(ctx.db, 'UPDATE wa_contacts SET last_inbound_at = ? WHERE id = ?', new Date(MONDAY.getTime() - opts.inboundAgoHours * 3600_000).toISOString(), contactId);
+    run(ctx.db, `INSERT INTO reminders (plant_id, type, next_date, frequency_days, created_at) VALUES (?, 'rega', '2026-11-23', 7, ?)`, plantId, new Date().toISOString());
+    return { customerId, contactId, plantId };
+  }
+
+  test('definir_cuidados cria e atualiza lembretes, valida os limites e alimenta a semana', async () => {
+    const { customerId, contactId } = linkedCustomer(ctx.db, PHONE);
+    const plantId = addPlant(ctx.db, customerId, 'Costela');
+    const tools = createToolExecutor({ db: ctx.db, payment: ctx.services.payment, contactId, inbound: null });
+    const ok = await tools('definir_cuidados', { planta_id: plantId, rega_a_cada_dias: 7, adubacao_a_cada_dias: 30, revisao_a_cada_dias: null });
+    assert.ok(ok.ok, ok.content);
+    assert.equal(count(ctx.db, 'SELECT COUNT(*) AS n FROM reminders WHERE plant_id = ?', plantId), 2);
+    await tools('definir_cuidados', { planta_id: plantId, rega_a_cada_dias: 4, adubacao_a_cada_dias: null, revisao_a_cada_dias: null });
+    assert.equal(count(ctx.db, `SELECT COUNT(*) AS n FROM reminders WHERE plant_id = ? AND type = 'rega' AND frequency_days = 4`, plantId), 1);
+    assert.equal(count(ctx.db, 'SELECT COUNT(*) AS n FROM reminders WHERE plant_id = ?', plantId), 2, 'atualiza em vez de duplicar');
+    const bad = await tools('definir_cuidados', { planta_id: plantId, rega_a_cada_dias: 0, adubacao_a_cada_dias: null, revisao_a_cada_dias: null });
+    assert.equal(bad.ok, false);
+    const week = JSON.parse((await tools('semana', {})).content);
+    assert.ok(week.cuidados.some((c: { cuidado: string }) => c.cuidado === 'rega'));
+  });
+
+  test('pausar_avisos grava a escolha do cliente', async () => {
+    const { contactId } = linkedCustomer(ctx.db, PHONE);
+    const tools = createToolExecutor({ db: ctx.db, payment: ctx.services.payment, contactId, inbound: null });
+    await tools('pausar_avisos', { pausar: true });
+    assert.equal(get<{ p: number }>(ctx.db, 'SELECT paused_notices AS p FROM wa_contacts WHERE id = ?', contactId)!.p, 1);
+    await tools('pausar_avisos', { pausar: false });
+    assert.equal(get<{ p: number }>(ctx.db, 'SELECT paused_notices AS p FROM wa_contacts WHERE id = ?', contactId)!.p, 0);
+  });
+
+  test('dentro da janela de 24 h o aviso vai como texto, uma vez por semana', async () => {
+    seed({ inboundAgoHours: 2 });
+    const r1 = await runWeeklyNotices(deps(''), MONDAY);
+    assert.equal(r1.sent, 1);
+    const sent = ctx.whatsapp.sent.at(-1) as { kind: string; text: string };
+    assert.equal(sent.kind, 'text');
+    assert.match(sent.text, /Costela: regar \(hoje\)/);
+    const r2 = await runWeeklyNotices(deps(''), new Date(MONDAY.getTime() + 3600_000));
+    assert.equal(r2.sent, 0, 'não repete no mesmo dia');
+    assert.equal(r2.skipped, 1);
+  });
+
+  test('fora da janela usa o modelo aprovado; sem modelo, não envia', async () => {
+    seed({ inboundAgoHours: 72 });
+    assert.equal((await runWeeklyNotices(deps(''), MONDAY)).sent, 0);
+    assert.equal(ctx.whatsapp.sent.length, 0);
+    const r = await runWeeklyNotices(deps('aviso_semanal'), MONDAY);
+    assert.equal(r.sent, 1);
+    const t = ctx.whatsapp.sent.at(-1) as { kind: string; name: string; params: string[] };
+    assert.equal(t.kind, 'template');
+    assert.equal(t.name, 'aviso_semanal');
+    assert.equal(t.params[0], 'Cliente');
+    assert.ok(!/\n/.test(t.params[1]!), 'resumo em uma linha');
+  });
+
+  test('não envia em outro dia, antes das 9 h, com aviso pausado ou para quem não está ativo', async () => {
+    const { customerId, contactId } = seed({ inboundAgoHours: 2, day: 'ter' });
+    assert.equal((await runWeeklyNotices(deps(''), MONDAY)).sent, 0, 'dia errado');
+    run(ctx.db, `UPDATE customers SET notice_day = 'seg' WHERE id = ?`, customerId);
+    assert.equal((await runWeeklyNotices(deps(''), new Date('2026-11-23T11:00:00Z'))).sent, 0, '8 h em São Paulo');
+    run(ctx.db, 'UPDATE wa_contacts SET paused_notices = 1 WHERE id = ?', contactId);
+    assert.equal((await runWeeklyNotices(deps(''), MONDAY)).sent, 0, 'pausado');
+    run(ctx.db, 'UPDATE wa_contacts SET paused_notices = 0 WHERE id = ?', contactId);
+    run(ctx.db, `UPDATE customers SET status = 'cancelado' WHERE id = ?`, customerId);
+    assert.equal((await runWeeklyNotices(deps(''), MONDAY)).sent, 0, 'cancelado');
+    assert.equal(ctx.whatsapp.sent.length, 0);
+  });
+
+  test('a rota interna do cron exige a chave e dispara o aviso', async () => {
+    seed({ inboundAgoHours: 2 });
+    const config = { ...loadConfig({ INTERNAL_API_KEY: 'chave-do-cron' }), dbPath: ':memory:', mediaDir: ctx.mediaDir };
+    const app = createApp({ db: ctx.db, config, services: ctx.services as never, queue: ctx.queue });
+    const denied = await app.request('/api/internal/notices/run', { method: 'POST' });
+    assert.equal(denied.status, 401);
+    const res = await app.request('/api/internal/notices/run', { method: 'POST', headers: { 'x-internal-key': 'chave-do-cron' } });
+    assert.equal(res.status, 200);
+    assert.equal(typeof (await res.json()).sent, 'number');
   });
 });

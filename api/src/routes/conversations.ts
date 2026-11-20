@@ -91,7 +91,26 @@ export function conversationRoutes(deps: ConversationDeps) {
     )
       .reverse()
       .map(({ mediaPath, ...m }) => ({ ...m, mediaUrl: mediaPath ? `/api/whatsapp/messages/${m.id}/media` : null }));
-    return c.json({ contact, messages });
+    // Diagnósticos da IA (inclusive o grátis, sem planta), com as fotos avaliadas.
+    const photoMessage = new Map(
+      all<{ id: number; mediaPath: string }>(
+        db,
+        `SELECT id, media_path AS mediaPath FROM wa_messages WHERE contact_id = ? AND direction = 'in' AND media_path IS NOT NULL`,
+        id,
+      ).map((r) => [r.mediaPath, r.id]),
+    );
+    const diagnoses = all<{ mediaPaths: string }>(
+      db,
+      `SELECT d.id, d.plant_id AS plantId, pl.nickname AS plantNickname, d.health, d.toxicity, d.title, d.guidance,
+              d.media_paths AS mediaPaths, d.created_at AS createdAt
+         FROM wa_diagnoses d LEFT JOIN plants pl ON pl.id = d.plant_id
+        WHERE d.contact_id = ? ORDER BY d.id DESC LIMIT 50`,
+      id,
+    ).map(({ mediaPaths, ...d }) => ({
+      ...d,
+      photoUrls: (JSON.parse(mediaPaths) as string[]).flatMap((p) => (photoMessage.has(p) ? [`/api/whatsapp/messages/${photoMessage.get(p)}/media`] : [])),
+    }));
+    return c.json({ contact, messages, diagnoses });
   });
 
   /** Resposta de uma sócia: sai pelo WhatsApp e fica gravada com author = 'equipe'. */
