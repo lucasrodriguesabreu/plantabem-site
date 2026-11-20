@@ -7,7 +7,7 @@ import { all, get, run, transaction, type DB } from '../db.ts';
 import { addDays, nowISO, todayISO } from '../lib/dates.ts';
 import { HttpError, notFound, parseId, parseJson } from '../lib/errors.ts';
 import { PLANT_COLS, REMINDER_COLS, plain } from '../lib/mappers.ts';
-import { mimeOf, resolveMedia } from '../lib/media.ts';
+import { MAX_MEDIA_BYTES, deleteMediaFile, mimeOf, resolveMedia, saveMedia, sniffImage } from '../lib/media.ts';
 import { whatsapp as whatsappField } from '../lib/schemas.ts';
 import { PLAN_TABLE } from '../plans.ts';
 import { localPhoneCandidates } from '../services/assistantTools.ts';
@@ -31,6 +31,8 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 /** Códigos pedidos por cliente em 1 h (além do limite por IP). */
 const MAX_CODES_PER_HOUR = 5;
+/** Avaliações por fotos que um cliente pode pedir por dia (controla o custo da IA). */
+const MAX_EVALUATIONS_PER_DAY = 5;
 
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 const codeHash = (customerId: number, code: string) => sha256(`${customerId}:${code}`);
@@ -441,6 +443,138 @@ export function meRoutes({ db, config, services }: Deps, limiter: MiddlewareHand
     });
     const reminder = get<object>(db, `SELECT ${REMINDER_COLS} FROM reminders r WHERE r.id = ?`, id)!;
     return c.json({ reminder: plain(reminder) });
+  });
+
+  /**
+   * Avaliação por fotos (as mesmas regras do WhatsApp): até 3 fotos da planta — inteira com o vaso,
+   * de perto e solo/base — avaliadas de uma vez pela IA. Foto ruim não grava nada: devolve o que melhorar.
+   * Aceita multipart com os campos `inteira`, `perto`, `solo` (arquivos) e `observacao` (texto).
+   */
+  app.post('/plants/:id/diagnose', async (c) => {
+    const customerId = c.get('customer').id;
+    const plant = ownedPlant(customerId, parseId(c)) as {
+      id: number; nickname: string; species: string | null; light: string; environment: string; potType: string;
+      location: string | null; health: string | null; toxicity: string; notes: string | null;
+    };
+    const customer = get<{ status: string; city: string }>(db, 'SELECT status, city FROM customers WHERE id = ?', customerId)!;
+    if (customer.status !== 'ativo') {
+      throw new HttpError(403, 'assinatura_inativa', 'A avaliação por fotos é para assinaturas ativas. Assim que o pagamento for confirmado, ela libera.');
+    }
+
+    const dayStart = new Date(`${todayISO()}T00:00:00-03:00`).toISOString();
+    const today = get<{ n: number }>(
+      db,
+      `SELECT COUNT(*) AS n FROM plant_records r JOIN plants pl ON pl.id = r.plant_id
+        WHERE pl.customer_id = ? AND r.kind = 'diagnostico' AND r.source = 'ia' AND r.created_at >= ?`,
+      customerId,
+      dayStart,
+    )!.n;
+    if (today >= MAX_EVALUATIONS_PER_DAY) {
+      throw new HttpError(429, 'limite_de_avaliacoes', `Você já fez ${MAX_EVALUATIONS_PER_DAY} avaliações hoje. Amanhã dá para fazer mais; se for urgente, chame a equipe no WhatsApp.`);
+    }
+
+    let form: FormData;
+    try {
+      form = await c.req.formData();
+    } catch {
+      throw new HttpError(400, 'envio_invalido', 'Não consegui ler as fotos enviadas. Tente de novo.');
+    }
+    const slots = [
+      { field: 'inteira', role: 'planta inteira com o vaso' },
+      { field: 'perto', role: 'de perto, folha ou parte com problema' },
+      { field: 'solo', role: 'solo e base do vaso' },
+    ] as const;
+    const photos: { role: string; bytes: Uint8Array; mediaType: 'image/jpeg' | 'image/png' | 'image/webp' }[] = [];
+    for (const slot of slots) {
+      const file = form.get(slot.field);
+      if (!(file instanceof File) || file.size === 0) continue;
+      if (file.size > MAX_MEDIA_BYTES) {
+        throw new HttpError(413, 'foto_grande_demais', 'Uma das fotos ficou grande demais (o limite é 10 MB). Tire de novo ou reduza o tamanho.');
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const mediaType = sniffImage(bytes);
+      if (!mediaType) throw new HttpError(400, 'foto_invalida', 'Só aceitamos fotos em JPG, PNG ou WebP.');
+      photos.push({ role: slot.role, bytes, mediaType });
+    }
+    if (photos.length === 0) throw new HttpError(400, 'sem_fotos', 'Envie pelo menos uma foto da planta.');
+    const noteRaw = form.get('observacao');
+    const note = typeof noteRaw === 'string' ? noteRaw.trim().slice(0, 500) || null : null;
+
+    const recent = all<{ title: string; text: string | null; createdAt: string }>(
+      db,
+      `SELECT title, text, created_at AS createdAt FROM plant_records
+        WHERE plant_id = ? AND kind IN ('diagnostico', 'feito') ORDER BY id DESC LIMIT 3`,
+      plant.id,
+    );
+    const context = [
+      'Contexto do sistema (não é mensagem do cliente).',
+      `Hoje: ${todayISO()}. Cidade do cliente: ${customer.city}.`,
+      `Planta: "${plant.nickname}"; espécie conhecida: ${plant.species ?? 'não identificada'}; luz: ${plant.light}; ambiente: ${plant.environment}; vaso: ${plant.potType}; lugar: ${plant.location ?? 'não informado'}; estado atual: ${plant.health ?? 'sem avaliação'}; toxicidade registrada: ${plant.toxicity}.`,
+      recent.length ? `Últimos registros: ${recent.map((r) => `${r.createdAt.slice(0, 10)} ${r.title}`).join('; ')}.` : 'Sem registros anteriores.',
+    ].join('\n');
+
+    const result = await services.assistant.evaluate({
+      context,
+      photos: photos.map((p) => ({ role: p.role, base64: Buffer.from(p.bytes).toString('base64'), mediaType: p.mediaType })),
+      note,
+    });
+    const now = nowISO();
+    for (const u of result.usage) {
+      run(
+        db,
+        `INSERT INTO ai_runs (contact_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, created_at)
+         VALUES (NULL, ?, ?, ?, ?, ?, ?)`,
+        u.model, u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens, now,
+      );
+    }
+    if (result.unavailable) {
+      throw new HttpError(503, 'ia_indisponivel', 'A avaliação automática ainda não está disponível. Mande as fotos pelo WhatsApp que a equipe responde.');
+    }
+    const ev = result.evaluation;
+    if (!ev) {
+      throw new HttpError(502, 'avaliacao_falhou', 'Não consegui avaliar agora. Tente de novo em instantes; suas fotos não foram usadas.');
+    }
+    if (!ev.fotos_boas) {
+      return c.json({
+        ok: false,
+        needsRetake: true,
+        feedback: ev.o_que_melhorar?.trim() || 'As fotos ficaram difíceis de avaliar. Tente com luz natural, sem flash, e o celular parado.',
+      });
+    }
+
+    // Na dúvida, nunca "segura".
+    const toxicity = ev.estado === 'analise' && ev.toxicidade === 'segura' ? 'incerta' : ev.toxicidade;
+    const title = ev.titulo.trim().slice(0, 120) || 'Avaliação das fotos';
+    const guidance = ev.orientacao.trim().slice(0, 4000) || null;
+    const species = ev.especie?.trim().slice(0, 120) || null;
+
+    const saved: string[] = [];
+    try {
+      // Do solo para a planta inteira: a foto mais recente (a de capa da ficha) é a da planta inteira.
+      for (const p of [...photos].reverse()) saved.push(saveMedia(config.mediaDir, `c${customerId}`, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`, p.bytes, p.mediaType));
+      const photoIds = transaction(db, () => {
+        const ids = saved.map((media) =>
+          Number(run(db, 'INSERT INTO plant_photos (plant_id, media_path, wa_message_id, created_at) VALUES (?, ?, NULL, ?)', plant.id, media, now).lastInsertRowid),
+        );
+        run(
+          db,
+          `INSERT INTO plant_records (plant_id, kind, title, text, health, photo_id, source, created_at)
+           VALUES (?, 'diagnostico', ?, ?, ?, ?, 'ia', ?)`,
+          plant.id, title, guidance, ev.estado, ids.at(-1)!, now,
+        );
+        run(
+          db,
+          `UPDATE plants SET health = ?, toxicity = CASE WHEN ? = 'incerta' THEN toxicity ELSE ? END,
+                 species = COALESCE(species, ?), updated_at = ? WHERE id = ?`,
+          ev.estado, toxicity, toxicity, species, now, plant.id,
+        );
+        return ids;
+      });
+      return c.json({ ok: true, diagnosis: { health: ev.estado, toxicity, title, guidance, species }, photoIds }, 201);
+    } catch (err) {
+      for (const media of saved) deleteMediaFile(config.mediaDir, media);
+      throw err;
+    }
   });
 
   app.get('/photos/:id', (c) => {

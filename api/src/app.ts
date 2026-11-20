@@ -15,6 +15,7 @@ import { conversationRoutes } from './routes/conversations.ts';
 import { recordRoutes } from './routes/records.ts';
 import { meRoutes } from './routes/me.ts';
 import { WEBHOOK_MAX_BYTES, whatsappWebhookRoutes } from './routes/whatsapp.ts';
+import { MAX_MEDIA_BYTES } from './lib/media.ts';
 import { KeyedQueue } from './lib/queue.ts';
 import { mountStaticSite } from './lib/staticSite.ts';
 import { resumePending, type ConversationDeps } from './services/conversation.ts';
@@ -61,7 +62,12 @@ export function createApp(opts: AppOptions) {
   };
   const apiLimit = bodyLimit({ maxSize: 64 * 1024, onError: tooBig });
   const webhookLimit = bodyLimit({ maxSize: WEBHOOK_MAX_BYTES, onError: tooBig });
-  app.use('/api/*', (c, next) => (isWebhook(c.req.path) ? webhookLimit(c, next) : apiLimit(c, next)));
+  // Envio de fotos da área do cliente: até 3 fotos de 10 MB (o servidor confere cada arquivo).
+  const uploadLimit = bodyLimit({ maxSize: 3 * MAX_MEDIA_BYTES + 512 * 1024, onError: tooBig });
+  const isUpload = (path: string) => /^\/api\/me\/plants\/\d+\/diagnose$/.test(path);
+  app.use('/api/*', (c, next) =>
+    isWebhook(c.req.path) ? webhookLimit(c, next) : isUpload(c.req.path) ? uploadLimit(c, next) : apiLimit(c, next),
+  );
 
   const signupLimiter = rateLimit({
     max: opts.limits?.signup ?? 10,

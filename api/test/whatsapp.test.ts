@@ -28,6 +28,9 @@ type Step = (turn: AssistantTurn, tools: ToolExecutor) => Promise<string | null>
 
 /** Claude falso: cada chamada consome um passo do roteiro, que pode usar as ferramentas. */
 class FakeAssistant implements Assistant {
+  async evaluate(): Promise<never> {
+    throw new Error('o roteiro do WhatsApp não usa a avaliação por fotos');
+  }
   steps: Step[] = [];
   turns: AssistantTurn[] = [];
   toolResults: { name: string; ok: boolean; content: any }[] = [];
