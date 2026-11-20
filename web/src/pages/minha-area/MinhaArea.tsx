@@ -711,7 +711,7 @@ function PlantaDetalhe({ id, onBack, onChanged }: { id: number; onBack: () => vo
       </header>
 
       {plant.toxicity === 'incerta' && (
-        <p className="aviso">Ainda não identificamos esta planta. Mande uma foto dela no WhatsApp, de longe e de perto, e a gente diz se é segura para o seu pet.</p>
+        <p className="aviso">Ainda não identificamos esta planta. Envie as 3 fotos dela logo abaixo (ou mande no WhatsApp) e a gente diz se é segura para o seu pet.</p>
       )}
 
       <dl className="ma__dados">
@@ -750,6 +750,8 @@ function PlantaDetalhe({ id, onBack, onChanged }: { id: number; onBack: () => vo
           }}
         />
       )}
+
+      <PhotoEvaluation plantId={id} nickname={plant.nickname} onDone={() => Promise.all([load(), onChanged()]).then(() => undefined)} />
 
       {photos.length > 1 && (
         <section className="ma__secao" aria-labelledby="ma-fotos">
@@ -812,6 +814,174 @@ function PlantaDetalhe({ id, onBack, onChanged }: { id: number; onBack: () => vo
         )}
       </section>
     </article>
+  );
+}
+
+// =====================================================================
+// Avaliação por fotos: 3 fotos da planta, avaliadas pela IA (as mesmas regras do WhatsApp)
+type SlotKey = 'inteira' | 'perto' | 'solo';
+const SLOTS: { key: SlotKey; title: string; hint: string }[] = [
+  { key: 'inteira', title: 'Planta inteira', hint: 'De pé, com o vaso aparecendo, a uns 1 ou 2 passos de distância.' },
+  { key: 'perto', title: 'De perto', hint: 'A folha ou a parte com problema, bem de perto e em foco.' },
+  { key: 'solo', title: 'Solo e base', hint: 'A terra e a base do caule, de cima ou de lado.' },
+];
+
+interface EvaluationOk {
+  ok: true;
+  diagnosis: { health: Health; toxicity: Toxicity; title: string; guidance: string | null; species: string | null };
+}
+interface EvaluationRetake {
+  ok: false;
+  needsRetake: true;
+  feedback: string;
+}
+
+/** Reduz a foto do celular (JPEG de até ~1600 px) antes de enviar: sobe mais rápido e a IA enxerga igual. */
+async function shrinkPhoto(file: File): Promise<File> {
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    return blob && blob.size < file.size ? new File([blob], `${file.name.replace(/\.\w+$/, '')}.jpg`, { type: 'image/jpeg' }) : file;
+  } catch {
+    return file; // formato que o navegador não abre aqui: o servidor confere
+  }
+}
+
+function PhotoEvaluation({ plantId, nickname, onDone }: { plantId: number; nickname: string; onDone: () => Promise<void> }) {
+  const [files, setFiles] = useState<Record<SlotKey, File | null>>({ inteira: null, perto: null, solo: null });
+  const [previews, setPreviews] = useState<Record<SlotKey, string>>({ inteira: '', perto: '', solo: '' });
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [retake, setRetake] = useState('');
+  const [result, setResult] = useState<EvaluationOk['diagnosis'] | null>(null);
+
+  useEffect(() => () => Object.values(previews).forEach((u) => u && URL.revokeObjectURL(u)), [previews]);
+
+  const ready = SLOTS.every((sl) => files[sl.key]);
+  const reset = () => {
+    setFiles({ inteira: null, perto: null, solo: null });
+    setPreviews({ inteira: '', perto: '', solo: '' });
+    setNote('');
+  };
+
+  function pick(key: SlotKey, file: File | undefined) {
+    if (!file) return;
+    setError('');
+    setRetake('');
+    setResult(null);
+    setFiles((f) => ({ ...f, [key]: file }));
+    setPreviews((p) => ({ ...p, [key]: URL.createObjectURL(file) }));
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!ready || busy) return;
+    setBusy(true);
+    setError('');
+    setRetake('');
+    setResult(null);
+    try {
+      const form = new FormData();
+      for (const sl of SLOTS) {
+        const small = await shrinkPhoto(files[sl.key]!);
+        form.set(sl.key, small, small.name);
+      }
+      if (note.trim()) form.set('observacao', note.trim());
+      const r = await api<EvaluationOk | EvaluationRetake>(`/me/plants/${plantId}/diagnose`, { method: 'POST', body: form });
+      if (r.ok) {
+        setResult(r.diagnosis);
+        reset();
+        await onDone();
+      } else {
+        setRetake(r.feedback);
+      }
+    } catch (err) {
+      setError((err as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="ma__secao ma__avaliar" aria-labelledby="ma-avaliar">
+      <h2 className="t3" id="ma-avaliar">
+        Avaliar a {nickname} com fotos
+      </h2>
+      <p className="apoio">Mande 3 fotos e a nossa IA diz como a planta está e o que fazer. Tudo fica guardado na ficha dela.</p>
+
+      <form onSubmit={submit} className="ma__avaliar-form">
+        <ol className="ma__slots">
+          {SLOTS.map((sl, i) => (
+            <li key={sl.key} className="ma__slot">
+              <label className="ma__slot-area">
+                <span className="ma__slot-img">
+                  {previews[sl.key] ? <img src={previews[sl.key]} alt={`Foto escolhida: ${sl.title}`} /> : <span aria-hidden="true">{i + 1}</span>}
+                </span>
+                <span className="ma__slot-txt">
+                  <strong>{sl.title}</strong>
+                  <span className="apoio">{sl.hint}</span>
+                  <span className="ma__slot-acao">{files[sl.key] ? 'Trocar foto' : 'Tirar ou escolher foto'}</span>
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  aria-label={`${sl.title}: tirar ou escolher foto`}
+                  onChange={(e) => {
+                    pick(sl.key, e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </li>
+          ))}
+        </ol>
+        <p className="apoio">Dica: luz natural, sem flash e o celular parado.</p>
+
+        <label className="ma__avaliar-obs">
+          <span>Quer contar algo? (opcional)</span>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} placeholder="Ex.: as folhas de baixo estão amarelando há uma semana" />
+        </label>
+
+        <div className="ma__avaliar-acoes">
+          <button className="btn" type="submit" disabled={!ready || busy}>
+            {busy ? 'Avaliando… pode levar até um minuto' : 'Enviar para avaliação'}
+          </button>
+          {!ready && <span className="apoio">Faltam {SLOTS.filter((sl) => !files[sl.key]).length} foto(s).</span>}
+        </div>
+      </form>
+
+      {busy && <p role="status" className="apoio">Estamos olhando as suas fotos com cuidado. Não feche esta página.</p>}
+      {retake && (
+        <div className="aviso" role="alert">
+          <strong>Vamos refazer uma foto.</strong> {retake} Troque a foto que precisa de ajuste e envie de novo. Nada foi guardado e isso não conta no seu limite do dia.
+        </div>
+      )}
+      {error && (
+        <p className="erro-campo" role="alert">
+          {error}
+        </p>
+      )}
+      {result && (
+        <div className="ma__resultado" role="status">
+          <p className="ma__resultado-topo">
+            <HealthBadge state={result.health} />
+            {result.toxicity !== 'incerta' && <ToxBadge toxicity={result.toxicity} />}
+          </p>
+          <h3 className="t3">{result.title}</h3>
+          {result.guidance && <p className="ma__resultado-txt">{result.guidance}</p>}
+          {result.species && <p className="apoio">Identificamos: {result.species}.</p>}
+          <p className="apoio">As 3 fotos e esta avaliação já estão no histórico da ficha.</p>
+        </div>
+      )}
+    </section>
   );
 }
 

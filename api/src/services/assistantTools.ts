@@ -125,7 +125,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
 };
 
 /** Remove do JSON Schema o que o modo `strict` não aceita. */
-function strictSchema(schema: z.ZodType): Record<string, unknown> {
+export function strictSchema(schema: z.ZodType): Record<string, unknown> {
   const drop = new Set(['$schema', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'minLength', 'maxLength', 'pattern', 'format']);
   const clean = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(clean);
