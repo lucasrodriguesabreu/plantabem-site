@@ -92,6 +92,12 @@ O banco e as fotos ficam em `~/plantabem-data` (pasta pessoal da conta), fora da
 pastas de versão que cada deploy cria; mude com `DATA_DIR`. Para testar como na
 Hostinger: `cd api && npm install && npm run build && PORT=8899 node server.js`.
 
+## Manuais de teste
+
+Em `docs/manuais/`, para quem vai testar (linguagem simples):
+`00-antes-de-testar.md` (o que falta ligar na Hostinger), `01-testar-como-cliente.md` (novo cadastro, área do cliente e 3 fotos),
+`02-acesso-ao-painel.md` (painel da equipe) e `03-testar-o-whatsapp.md` (conversa com a IA e aviso semanal).
+
 ## Regenerar a marca
 
 ```bash
