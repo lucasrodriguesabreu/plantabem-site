@@ -5,7 +5,8 @@ import type { Config } from '../config.ts';
 import { get } from '../db.ts';
 import { activateOrRenewCustomer } from '../lib/billing.ts';
 import { HttpError, parseJson } from '../lib/errors.ts';
-import type { Deps } from '../types.ts';
+import { runWeeklyNotices } from '../services/notices.ts';
+import type { ConversationDeps } from '../services/conversation.ts';
 
 /**
  * Chamada de servidor a servidor do app `financeiro`: confirma que o Mercado
@@ -37,7 +38,8 @@ const confirmInput = z.object({
   mpPaymentId: z.string().trim().min(1).max(64),
 });
 
-export function internalRoutes({ db }: Deps) {
+export function internalRoutes(deps: ConversationDeps) {
+  const { db } = deps;
   const app = new Hono();
 
   app.post('/payments/confirm', async (c) => {
@@ -48,6 +50,9 @@ export function internalRoutes({ db }: Deps) {
     console.info(`[pagamento] cliente #${input.customerId} ativado/renovado (Mercado Pago, pagamento ${input.mpPaymentId})`);
     return c.json({ ok: true });
   });
+
+  /** Aviso semanal: o cron da hospedagem chama de hora em hora; cada cliente recebe uma vez por semana. */
+  app.post('/notices/run', async (c) => c.json({ ok: true, ...(await runWeeklyNotices(deps)) }));
 
   return app;
 }

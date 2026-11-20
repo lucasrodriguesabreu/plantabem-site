@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { all, get, run, transaction, type DB } from '../db.ts';
 import { addDays, nowISO, todayISO } from '../lib/dates.ts';
+import { weekCare } from '../lib/week.ts';
 import { PLAN_TABLE, CYCLES, PLANS, planPrice, smallestPlanFor, type PlanId } from '../plans.ts';
 import { ENVIRONMENT, LIGHT, TOXICITY, WEEKDAYS } from '../types.ts';
 import type { PaymentService } from './payment.ts';
@@ -18,7 +19,13 @@ export interface ToolContext {
   payment: PaymentService;
   contactId: number;
   /** Mensagem que está sendo respondida (para vincular a foto dela). */
-  inbound: { waMessageId: string | null; mediaPath: string | null } | null;
+  inbound: {
+    waMessageId: string | null;
+    /** Foto da mensagem atual. */
+    mediaPath: string | null;
+    /** Todas as fotos desta rodada (as recentes ainda sem diagnóstico + a atual, que vem por último). */
+    mediaPaths: string[];
+  } | null;
 }
 
 export interface ToolOutcome {
@@ -55,7 +62,10 @@ const S = {
     ambiente: z.enum(ENVIRONMENT),
     vaso: z.string().describe('Tipo de vaso, ex.: "plástico com furo", "cerâmica".'),
     lugar: z.string().nullable().describe('Onde fica, nas palavras do cliente: "sala, perto da janela".'),
-    usar_foto_atual: z.boolean().describe('true para guardar na ficha a foto da mensagem atual.'),
+    usar_foto_atual: z.boolean().describe('true para guardar na ficha as fotos desta conversa (a da mensagem atual e as enviadas junto).'),
+    usar_diagnostico_gratis: z
+      .boolean()
+      .describe('true quando esta planta é a do diagnóstico grátis já feito: copia o diagnóstico e as fotos dele para a ficha.'),
   }),
   ficha_planta: z.strictObject({ planta_id: z.number().int() }),
   registrar_diagnostico: z.strictObject({
@@ -68,6 +78,15 @@ const S = {
     toxicidade: z.enum(TOXICITY).describe('Use "segura" só com certeza; na dúvida, "incerta".'),
     titulo: z.string().describe('Resumo curto, ex.: "Excesso de rega".'),
     orientacao: z.string().describe('O que o cliente deve fazer, passo a passo.'),
+  }),
+  definir_cuidados: z.strictObject({
+    planta_id: z.number().int(),
+    rega_a_cada_dias: z.number().int().nullable().describe('De quantos em quantos dias regar (1 a 90); null = não mexer.'),
+    adubacao_a_cada_dias: z.number().int().nullable().describe('De quantos em quantos dias adubar (7 a 365); null = não mexer.'),
+    revisao_a_cada_dias: z.number().int().nullable().describe('De quantos em quantos dias revisar folhas e pragas (7 a 90); null = não mexer.'),
+  }),
+  pausar_avisos: z.strictObject({
+    pausar: z.boolean().describe('true para parar o aviso semanal; false para voltar a enviar.'),
   }),
   marcar_feito: z.strictObject({
     planta_id: z.number().int(),
@@ -95,6 +114,9 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   ficha_planta: 'Lê a ficha de uma planta do cliente: dados, fotos, histórico de registros e próximos cuidados.',
   registrar_diagnostico:
     'Grava um diagnóstico. Com planta_id, entra no histórico da ficha. Com planta_id null, marca o uso do diagnóstico grátis.',
+  definir_cuidados:
+    'Define ou atualiza a rotina de cuidados de uma planta (rega, adubação, revisão) em dias. É o que alimenta o aviso semanal: chame depois de cadastrar a planta e quando um diagnóstico mudar a rotina.',
+  pausar_avisos: 'Pausa ou retoma o aviso semanal deste cliente, a pedido dele.',
   marcar_feito: 'Registra na ficha um cuidado que o cliente disse que fez (regou, adubou, podou...).',
   semana: 'Lista os cuidados das plantas do cliente nos próximos 7 dias (inclui os atrasados).',
   link_pagamento: 'Devolve o link de pagamento da assinatura do cliente já cadastrado.',
@@ -203,27 +225,25 @@ export function localPhoneCandidates(phone: string): string[] {
   return out;
 }
 
-/** Foto da mensagem atual vinculada à planta (cria o vínculo uma vez só). */
-function linkCurrentPhoto(ctx: ToolContext, plantId: number): number | null {
-  const media = ctx.inbound?.mediaPath;
-  if (!media) return null;
-  const existing = get<{ id: number }>(
-    ctx.db,
-    'SELECT id FROM plant_photos WHERE plant_id = ? AND media_path = ?',
-    plantId,
-    media,
-  );
+/** Liga uma foto (caminho no disco) à planta, uma vez só. */
+function linkPhoto(db: DB, plantId: number, media: string, waMessageId: string | null): number {
+  const existing = get<{ id: number }>(db, 'SELECT id FROM plant_photos WHERE plant_id = ? AND media_path = ?', plantId, media);
   if (existing) return existing.id;
   return Number(
-    run(
-      ctx.db,
-      'INSERT INTO plant_photos (plant_id, media_path, wa_message_id, created_at) VALUES (?, ?, ?, ?)',
-      plantId,
-      media,
-      ctx.inbound?.waMessageId,
-      nowISO(),
-    ).lastInsertRowid,
+    run(db, 'INSERT INTO plant_photos (plant_id, media_path, wa_message_id, created_at) VALUES (?, ?, ?, ?)', plantId, media, waMessageId, nowISO())
+      .lastInsertRowid,
   );
+}
+
+/** Fotos desta rodada (a atual e as recentes enviadas junto) ligadas à planta; devolve o id da primeira. */
+function linkCurrentPhotos(ctx: ToolContext, plantId: number): number | null {
+  const paths = ctx.inbound?.mediaPaths?.length ? ctx.inbound.mediaPaths : ctx.inbound?.mediaPath ? [ctx.inbound.mediaPath] : [];
+  let first: number | null = null;
+  for (const media of paths) {
+    const id = linkPhoto(ctx.db, plantId, media, media === ctx.inbound?.mediaPath ? ctx.inbound.waMessageId : null);
+    first ??= id;
+  }
+  return first;
 }
 
 function addRecord(
@@ -368,8 +388,27 @@ const handlers: Handlers = {
           customer.id, nickname, clip(input.especie, 120), input.luz, potType, input.ambiente, clip(input.lugar, 200), now, now,
         ).lastInsertRowid,
       );
-      const photoId = input.usar_foto_atual ? linkCurrentPhoto(ctx, id) : null;
+      const photoId = input.usar_foto_atual ? linkCurrentPhotos(ctx, id) : null;
       addRecord(db, { plantId: id, kind: 'cadastro', title: 'Planta cadastrada', text: clip(input.lugar, 200), photoId, source: 'ia' });
+      if (input.usar_diagnostico_gratis) {
+        const free = get<{ id: number; health: string; toxicity: string; title: string; guidance: string | null; mediaPaths: string }>(
+          db,
+          `SELECT id, health, toxicity, title, guidance, media_paths AS mediaPaths
+             FROM wa_diagnoses WHERE contact_id = ? AND plant_id IS NULL ORDER BY id DESC LIMIT 1`,
+          ctx.contactId,
+        );
+        if (free) {
+          let firstPhoto: number | null = null;
+          for (const media of JSON.parse(free.mediaPaths) as string[]) firstPhoto ??= linkPhoto(db, id, media, null);
+          addRecord(db, { plantId: id, kind: 'diagnostico', title: free.title, text: free.guidance, health: free.health, photoId: firstPhoto, source: 'ia' });
+          run(
+            db,
+            `UPDATE plants SET health = ?, toxicity = CASE WHEN ? = 'incerta' THEN toxicity ELSE ? END WHERE id = ?`,
+            free.health, free.toxicity, free.toxicity, id,
+          );
+          run(db, 'UPDATE wa_diagnoses SET plant_id = ? WHERE id = ?', id, free.id);
+        }
+      }
       return id;
     });
     if (customer.status === 'ativo') run(db, `UPDATE wa_contacts SET stage = 'cliente' WHERE id = ?`, ctx.contactId);
@@ -428,7 +467,7 @@ const handlers: Handlers = {
       if (input.planta_id !== null) {
         if (!customer || customer.status === 'cancelado') throw new ToolError('Planta não encontrada entre as plantas deste cliente.');
         const plant = ownedPlant(db, customer.id, input.planta_id);
-        const photoId = linkCurrentPhoto(ctx, plant.id);
+        const photoId = linkCurrentPhotos(ctx, plant.id);
         addRecord(db, { plantId: plant.id, kind: 'diagnostico', title, text: guidance, health: input.estado, photoId, source: 'ia' });
         run(
           db,
@@ -436,6 +475,19 @@ const handlers: Handlers = {
           input.estado, toxicity, toxicity, now, plant.id,
         );
       }
+      run(
+        db,
+        `INSERT INTO wa_diagnoses (contact_id, plant_id, health, toxicity, title, guidance, media_paths, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        contact.id,
+        input.planta_id,
+        input.estado,
+        toxicity,
+        title,
+        guidance,
+        JSON.stringify(ctx.inbound?.mediaPaths?.length ? ctx.inbound.mediaPaths : ctx.inbound?.mediaPath ? [ctx.inbound.mediaPath] : []),
+        now,
+      );
       if (!subscribed) {
         run(
           db,
@@ -446,6 +498,51 @@ const handlers: Handlers = {
       }
     });
     return { ok: true, toxicidade_registrada: toxicity, diagnostico_gratis: !subscribed };
+  },
+
+  definir_cuidados: (ctx, input) => {
+    const { db } = ctx;
+    const customer = requireCustomer(db, loadContact(db, ctx.contactId));
+    const plant = ownedPlant(db, customer.id, input.planta_id);
+    const rules: { type: 'rega' | 'adubacao' | 'revisao'; days: number | null; min: number; max: number }[] = [
+      { type: 'rega', days: input.rega_a_cada_dias, min: 1, max: 90 },
+      { type: 'adubacao', days: input.adubacao_a_cada_dias, min: 7, max: 365 },
+      { type: 'revisao', days: input.revisao_a_cada_dias, min: 7, max: 90 },
+    ];
+    for (const r of rules) {
+      if (r.days !== null && (r.days < r.min || r.days > r.max)) {
+        throw new ToolError(`${r.type}: use entre ${r.min} e ${r.max} dias.`);
+      }
+    }
+    const today = todayISO();
+    const definidos: string[] = [];
+    transaction(db, () => {
+      for (const r of rules) {
+        if (r.days === null) continue;
+        const current = get<{ id: number; doneAt: string | null }>(
+          db,
+          'SELECT id, done_at AS doneAt FROM reminders WHERE plant_id = ? AND type = ? AND frequency_days IS NOT NULL ORDER BY id DESC LIMIT 1',
+          plant.id,
+          r.type,
+        );
+        if (current) {
+          run(db, 'UPDATE reminders SET frequency_days = ?, next_date = ? WHERE id = ?', r.days, addDays(current.doneAt ?? today, r.days), current.id);
+        } else {
+          run(
+            db,
+            'INSERT INTO reminders (plant_id, type, next_date, frequency_days, created_at) VALUES (?, ?, ?, ?, ?)',
+            plant.id, r.type, addDays(today, r.days), r.days, nowISO(),
+          );
+        }
+        definidos.push(`${r.type} a cada ${r.days} dias`);
+      }
+    });
+    return { ok: true, planta: plant.nickname, definidos };
+  },
+
+  pausar_avisos: (ctx, input) => {
+    run(ctx.db, 'UPDATE wa_contacts SET paused_notices = ? WHERE id = ?', input.pausar ? 1 : 0, ctx.contactId);
+    return { ok: true, avisos_pausados: input.pausar };
   },
 
   marcar_feito: (ctx, input) => {
@@ -486,20 +583,9 @@ const handlers: Handlers = {
   },
 
   semana: (ctx) => {
-    const { db } = ctx;
-    const customer = requireCustomer(db, loadContact(db, ctx.contactId));
+    const customer = requireCustomer(ctx.db, loadContact(ctx.db, ctx.contactId));
     const today = todayISO();
-    const items = all<{ data: string }>(
-      db,
-      `SELECT r.type AS cuidado, r.next_date AS data, pl.id AS planta_id, pl.nickname AS planta
-         FROM reminders r JOIN plants pl ON pl.id = r.plant_id
-        WHERE pl.customer_id = ? AND r.next_date <= ?
-          AND (r.frequency_days IS NOT NULL OR r.done_at IS NULL)
-        ORDER BY r.next_date, r.id`,
-      customer.id,
-      addDays(today, 7),
-    ).map((r) => ({ ...r, atrasado: r.data < today }));
-    return { de: today, ate: addDays(today, 7), cuidados: items };
+    return { de: today, ate: addDays(today, 7), cuidados: weekCare(ctx.db, customer.id, today) };
   },
 
   link_pagamento: async (ctx) => {

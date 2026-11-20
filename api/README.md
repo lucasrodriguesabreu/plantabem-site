@@ -66,6 +66,7 @@ esse arquivo (com o servidor parado, ou usando `sqlite3 .backup`).
 | `WHATSAPP_APP_SECRET` | vazio | Chave secreta do app na Meta: valida o `X-Hub-Signature-256` do webhook. Sem ela, o webhook responde 503 |
 | `WHATSAPP_VERIFY_TOKEN` | vazio | Texto que vocês inventam e repetem na tela do webhook da Meta |
 | `WHATSAPP_GRAPH_VERSION` | `v23.0` | Versão da Graph API |
+| `WHATSAPP_NOTICE_TEMPLATE` | vazio | Modelo (categoria "utilidade") do aviso semanal fora da janela de 24 h: `{{1}}` nome, `{{2}}` resumo. Vazio = só avisa dentro da janela |
 | `ANTHROPIC_API_KEY` | vazio | Chave da Claude API. Sem ela, a IA não responde e toda conversa vai para a lista "Precisa de pessoa" |
 | `SITE_URL` | `WEB_ORIGIN` | Endereço público do site, usado no link da política de privacidade enviado pelo WhatsApp |
 | `MEDIA_DIR` | `api/data/media` | Onde ficam as fotos recebidas |
@@ -106,7 +107,16 @@ Cliente ──► Meta ──► POST /api/webhooks/whatsapp (HMAC verificado, g
   Ferramentas: `ver_contexto`, `registrar_consentimento`, `cadastrar_cliente`,
   `cadastrar_planta` (respeita o limite do plano), `ficha_planta`,
   `registrar_diagnostico` (um grátis para quem não assina; "em análise" nunca vira
-  "segura"), `marcar_feito`, `semana`, `link_pagamento`, `encaminhar_socia`.
+  "segura"), `definir_cuidados` (rotina de rega, adubação e revisão, que alimenta o
+  aviso semanal), `pausar_avisos`, `marcar_feito`, `semana`, `link_pagamento`,
+  `encaminhar_socia`.
+- **Foto guiada:** o prompt manda pedir a planta inteira com o vaso, depois o close
+  do sintoma e o solo, e recusar foto escura, tremida ou longe (sem gastar o
+  diagnóstico grátis). Fotos enviadas em sequência (até 3, nos últimos 30 min, ainda
+  sem diagnóstico) chegam juntas à IA e geram uma resposta só. Foto acima de 10 MB é
+  recusada com um aviso. Todo diagnóstico (inclusive o grátis, sem planta) fica em
+  `wa_diagnoses` com as fotos avaliadas e aparece no painel, na conversa do contato;
+  `cadastrar_planta` com `usar_diagnostico_gratis` leva o diagnóstico e as fotos para a ficha.
 - **Precisa de pessoa:** `encaminhar_socia`, uma recusa do modelo, um erro ou a
   falta de `ANTHROPIC_API_KEY` marcam o contato com `needs_human`. A IA fica em
   silêncio nesse contato até a equipe devolver a conversa no painel.
@@ -114,8 +124,20 @@ Cliente ──► Meta ──► POST /api/webhooks/whatsapp (HMAC verificado, g
   mostra o custo médio por assinante (`aiCostThisMonth`). Para trocar de modelo
   (ex.: `claude-sonnet-5-5`), mude `ASSISTANT_MODEL` em `src/services/assistant.ts`.
 - Áudio, vídeo e documentos: a IA responde que por enquanto entende só texto e foto.
-- Fora daqui: o aviso semanal agendado (precisa de um modelo aprovado pela Meta;
-  `sendTemplate` já existe) e a cobrança automática.
+- **Aviso semanal:** `src/services/notices.ts`. No dia escolhido pelo cliente (a partir
+  das 9 h, horário de São Paulo), manda os cuidados da semana, uma vez por semana. Dentro
+  da janela de 24 h vai texto completo; fora dela, o modelo `WHATSAPP_NOTICE_TEMPLATE`
+  (`{{1}}` nome, `{{2}}` resumo em uma linha; sem modelo, não envia). Quem pediu para
+  pausar (`paused_notices`) e quem não está ativo ficam de fora. Quem dispara é um cron
+  da hospedagem (a Hostinger desliga o app parado, então não há agendador interno):
+
+  ```bash
+  curl -X POST -H "x-internal-key: $INTERNAL_API_KEY" https://plantabem.com.br/api/internal/notices/run
+  ```
+
+  No hPanel → Cron Jobs, de hora em hora. A resposta traz `sent`, `skipped` e `failed`;
+  quem falhou é tentado de novo na rodada seguinte.
+- Fora daqui: o clima da cidade no aviso e a cobrança automática.
 
 ### Configurar o app na Meta
 
@@ -154,6 +176,16 @@ Confira as linhas em `wa_messages`, `plant_records` e `ai_runs` e a conversa no 
 Se a verificação do webhook falhar, confira o `WHATSAPP_VERIFY_TOKEN`; se as mensagens
 não chegarem, confira se o campo `messages` está assinado e se o celular está na lista
 "Para". Respostas 401 no log = `WHATSAPP_APP_SECRET` errado.
+
+### Modelos de mensagem (aprovação na Meta)
+
+Em WhatsApp → Gerenciador → Modelos de mensagem, idioma português (BR):
+
+- **Autenticação** (`WHATSAPP_LOGIN_TEMPLATE`): o modelo padrão de código de uma vez, com
+  o código como parâmetro. Usado no login da área do cliente.
+- **Utilidade** (`WHATSAPP_NOTICE_TEMPLATE`), por exemplo `aviso_semanal`:
+  `Oi, {{1}}! Aviso da semana das suas plantas: {{2}}. Quando fizer, é só me contar por aqui.`
+  Exemplos para a aprovação: `{{1}}` = Maria, `{{2}}` = Costela: regar (hoje); Samambaia: adubar (qui).
 
 ### Número próprio (produção)
 

@@ -22,6 +22,7 @@ import {
   type Status,
   type Toxicity,
   type WaContact,
+  type WaDiagnosis,
   type WaMessage,
   type WeekReminder,
 } from '../../lib/api';
@@ -1109,7 +1110,7 @@ function ContactPage() {
 
 /** Conversa de um contato: mensagens, fotos, resposta da sócia e devolução para a IA. */
 function Conversation({ contactId, showHeader = false, onChange, onDeleted }: { contactId: number; showHeader?: boolean; onChange?: () => void; onDeleted?: () => void }) {
-  const conv = useLoad<{ contact: WaContact; messages: WaMessage[] }>(`/whatsapp/contacts/${contactId}/messages`);
+  const conv = useLoad<{ contact: WaContact; messages: WaMessage[]; diagnoses: WaDiagnosis[] }>(`/whatsapp/contacts/${contactId}/messages`);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -1148,7 +1149,7 @@ function Conversation({ contactId, showHeader = false, onChange, onDeleted }: { 
 
   if (conv.error) return <p className="aviso">{conv.error}</p>;
   if (!conv.data) return <p>Carregando…</p>;
-  const { contact, messages } = conv.data;
+  const { contact, messages, diagnoses } = conv.data;
 
   return (
     <section className="bloco conversa" aria-label={`Conversa com ${contactName(contact)}`}>
@@ -1178,6 +1179,34 @@ function Conversation({ contactId, showHeader = false, onChange, onDeleted }: { 
         <p className="aviso" role="status">
           Com a equipe{contact.handoffReason ? `: ${contact.handoffReason}` : ''}. A IA não responde até alguém devolver a conversa.
         </p>
+      )}
+
+      {diagnoses.length > 0 && (
+        <div className="diagnosticos">
+          <h3 className="t3">Diagnósticos da IA</h3>
+          {diagnoses.map((d) => (
+            <article key={d.id} className="diagnostico">
+              <p className="bolha-autor">
+                <span className="num">{formatDateTime(d.createdAt)}</span>
+                <span className="tag">{HEALTH_LABEL[d.health]}</span>
+                <span>{d.plantNickname ? `Planta: ${d.plantNickname}` : 'Diagnóstico grátis, sem planta cadastrada'}</span>
+              </p>
+              <p>
+                <strong>{d.title}</strong>
+              </p>
+              {d.guidance && <p className="bolha-texto">{d.guidance}</p>}
+              {d.photoUrls.length > 0 && (
+                <div className="diagnostico-fotos">
+                  {d.photoUrls.map((u) => (
+                    <a key={u} href={mediaSrc(u)} target="_blank" rel="noopener noreferrer">
+                      <img className="historico-foto" src={mediaSrc(u)} alt="Foto avaliada pela IA" loading="lazy" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
       )}
 
       <div className="conversa-mensagens">

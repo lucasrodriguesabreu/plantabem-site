@@ -10,6 +10,8 @@
  * `to` é sempre o número completo, só dígitos, com DDI (o `wa_id` da Meta).
  */
 
+import { MAX_MEDIA_BYTES } from '../lib/media.ts';
+
 export interface WaButton {
   /** Volta no webhook como `interactive.button_reply.id`. */
   id: string;
@@ -90,6 +92,13 @@ export class NoopWhatsAppService implements WhatsAppService {
     const m = this.media.get(mediaId);
     if (!m) throw new Error(`mídia ${mediaId} indisponível (WhatsApp desligado)`);
     return m;
+  }
+}
+
+/** Mídia acima de `MAX_MEDIA_BYTES`: a conversa avisa o cliente em vez de chamar a IA. */
+export class MediaTooLargeError extends Error {
+  constructor() {
+    super('mídia grande demais');
   }
 }
 
@@ -194,6 +203,7 @@ export class CloudApiWhatsAppService implements WhatsAppService {
       signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) throw new WhatsAppApiError(res.status, `download da mídia falhou (${res.status})`);
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_MEDIA_BYTES) throw new MediaTooLargeError();
     return { bytes: new Uint8Array(await res.arrayBuffer()), mimeType: meta.mime_type ?? res.headers.get('content-type') ?? 'image/jpeg' };
   }
 }

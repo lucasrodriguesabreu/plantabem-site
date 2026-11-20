@@ -215,6 +215,22 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_customer_sessions_expires ON customer_sessions(expires_at);
   `,
+  // v6: diagnósticos guardados por contato (inclusive o grátis, sem planta) e controle do aviso semanal.
+  `
+  CREATE TABLE wa_diagnoses (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    contact_id  INTEGER NOT NULL REFERENCES wa_contacts(id) ON DELETE CASCADE,
+    plant_id    INTEGER REFERENCES plants(id) ON DELETE SET NULL,
+    health      TEXT    NOT NULL CHECK (health IN ('bem', 'atencao', 'analise')),
+    toxicity    TEXT    NOT NULL,
+    title       TEXT    NOT NULL,
+    guidance    TEXT,
+    media_paths TEXT    NOT NULL DEFAULT '[]',               -- JSON: caminhos relativos ao diretório de mídia
+    created_at  TEXT    NOT NULL
+  );
+  CREATE INDEX idx_wa_diagnoses_contact ON wa_diagnoses(contact_id, id);
+  ALTER TABLE customers ADD COLUMN last_notice_at TEXT;
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

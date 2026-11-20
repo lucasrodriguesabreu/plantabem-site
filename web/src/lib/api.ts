@@ -161,6 +161,18 @@ export interface WaMessage {
   staffName: string | null;
   createdAt: string;
 }
+/** Diagnóstico da IA guardado (o grátis fica sem planta até o cliente cadastrar uma). */
+export interface WaDiagnosis {
+  id: number;
+  plantId: number | null;
+  plantNickname: string | null;
+  health: Health;
+  toxicity: 'toxica' | 'segura' | 'incerta';
+  title: string;
+  guidance: string | null;
+  photoUrls: string[];
+  createdAt: string;
+}
 export const STAGE_LABEL: Record<WaContact['stage'], string> = {
   novo: 'Novo',
   teste: 'Fez o teste grátis',

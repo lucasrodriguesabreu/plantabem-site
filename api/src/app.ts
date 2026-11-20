@@ -92,7 +92,7 @@ export function createApp(opts: AppOptions) {
   app.route('/api/webhooks/whatsapp', whatsappWebhookRoutes(conversation));
   // Chamada de servidor a servidor do app financeiro (confirma pagamento); autenticado por x-internal-key.
   app.use('/api/internal/*', internalAuth(config));
-  app.route('/api/internal', internalRoutes(deps));
+  app.route('/api/internal', internalRoutes(conversation));
 
   // Tudo abaixo exige sessão da equipe.
   app.use('/api/customers/*', staff);
