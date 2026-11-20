@@ -195,6 +195,31 @@ das conversas), troquem o `WHATSAPP_PHONE_NUMBER_ID` e deixem o app no modo ativ
 (pede a URL da política de privacidade do site). `WHATSAPP_NUMBER` continua sendo o
 número mostrado no site (`wa.me`).
 
+## Avaliação por fotos na área do cliente
+
+No `/minha-area`, na ficha de cada planta, o cliente envia **3 fotos** (planta inteira com o vaso,
+de perto e solo/base) e a IA avalia as três juntas, com as mesmas regras do WhatsApp: foto escura,
+tremida ou longe devolve o que melhorar e **não grava nada**; "em análise" nunca vira "segura"; a
+orientação aponta o veterinário/CIATox se um pet comeu a planta.
+
+`POST /api/me/plants/:id/diagnose` (sessão de cliente, `multipart/form-data`):
+
+| Campo | Descrição |
+|---|---|
+| `inteira`, `perto`, `solo` | Arquivos de imagem (JPG, PNG ou WebP, conferidos pelos bytes; até 10 MB cada). Pelo menos um; a tela exige os três |
+| `observacao` | Texto opcional (até 500 caracteres) |
+
+Respostas: `201 { ok: true, diagnosis, photoIds }` (fotos em `plant_photos`, registro `diagnostico` no
+histórico, `plants.health`/`toxicity` atualizados e a espécie preenchida se ainda não havia);
+`200 { ok: false, needsRetake: true, feedback }` (fotos ruins); `403` sem assinatura ativa; `429` acima de
+5 avaliações por dia por cliente; `503` sem `ANTHROPIC_API_KEY`; `502` se a IA falhar (nada é gravado).
+O custo entra em `ai_runs` (sem contato). O navegador reduz cada foto para até 1600 px antes de enviar.
+
+Para ver a tela sem gastar a Claude API: `node api/scripts/demo.ts` sobe a API com **IA simulada** (resposta
+pronta, não olha as fotos), um cliente de exemplo e dados em pasta temporária; depois `npm --prefix web run dev`
+e entre em `/minha-area` com o WhatsApp (11) 99999-0000 (o código aparece no log). Escrever "refazer" na
+observação mostra o aviso de foto ruim.
+
 ## Cadastro com o Google
 
 No passo "Você" do `/cadastro`, o botão oficial "Continuar com o Google"
