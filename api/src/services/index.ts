@@ -24,7 +24,7 @@ export function createServices(config: Config): Services {
       fin.checkoutUrl && fin.linkSecret
         ? new RedirectPaymentService(fin.checkoutUrl, fin.linkSecret)
         : new NoopPaymentService(config.paymentLink),
-    assistant: config.anthropicApiKey ? new ClaudeAssistant({ apiKey: config.anthropicApiKey }) : new NoopAssistant(),
+    assistant: config.anthropicApiKey ? new ClaudeAssistant({ apiKey: config.anthropicApiKey, model: config.anthropicModel || undefined }) : new NoopAssistant(),
     google: config.googleClientId ? new GoogleIdTokenService(config.googleClientId) : new DisabledGoogleAuth(),
   };
 }

@@ -85,8 +85,21 @@ export class NoopAssistant implements Assistant {
   }
 }
 
-export const ASSISTANT_MODEL = 'claude-opus-5-5';
+/**
+ * Modelo padrão: o mais barato (Haiku 5.5, US$ 0,10 / 0,50 por milhão de tokens).
+ * Dá para trocar sem mexer no código com a variável ANTHROPIC_MODEL (ex.: claude-sonnet-5-5).
+ */
+export const ASSISTANT_MODEL = 'claude-haiku-5-5';
 const MAX_TOOL_ROUNDS = 8;
+
+const isHaiku = (model: string) => model.startsWith('claude-haiku');
+
+/**
+ * Fallback no servidor quando o modelo recusa um pedido. O Haiku 5.5 não tem
+ * (uma lista de fallback dá 400), então só vai para os outros modelos.
+ */
+const fallbackParams = (model: string) =>
+  isHaiku(model) ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const };
 
 /**
  * Prompt de sistema FIXO: nada que mude por cliente ou por dia entra aqui,
@@ -187,8 +200,7 @@ export class ClaudeAssistant implements Assistant {
       const response = await this.client.beta.messages.create({
         model: this.model,
         max_tokens: 16000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
+        ...fallbackParams(this.model),
         output_config: { effort: 'low' },
         system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
         tools: toolsForApi,
@@ -239,12 +251,12 @@ export class ClaudeAssistant implements Assistant {
     const response = await this.client.beta.messages.create({
       model: this.model,
       max_tokens: 4000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
+      ...fallbackParams(this.model),
       output_config: { effort: 'low' },
       system: [{ type: 'text', text: EVALUATION_PROMPT, cache_control: { type: 'ephemeral' } }],
       tools: [EVALUATION_TOOL] as unknown as Anthropic.Beta.Messages.BetaTool[],
-      tool_choice: { type: 'tool', name: EVALUATION_TOOL.name },
+      // Opus 5.5 e Sonnet 5.5 recusam ferramenta forçada (400); o prompt já manda chamar avaliar_fotos.
+      tool_choice: isHaiku(this.model) ? { type: 'tool', name: EVALUATION_TOOL.name } : { type: 'auto' },
       messages: [{ role: 'user', content }],
     });
     const usage: AiUsage[] = [
