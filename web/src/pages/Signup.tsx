@@ -200,12 +200,17 @@ export function Signup() {
       } catch {
         /* ignorado */
       }
-      navigate('/cadastro/pronto', { state: { name: draft.name.split(' ')[0], paymentLink: res.paymentLink, plants: draft.plants, plan: draft.plan, cycle: draft.cycle } });
+      const done = { name: draft.name.split(' ')[0], paymentLink: res.paymentLink, plants: draft.plants, plan: draft.plan, cycle: draft.cycle };
+      if (res.paymentLink) {
+        // Cadastro concluído: leva direto para a página de pagamento (app financeiro).
+        window.location.assign(res.paymentLink);
+        return;
+      }
+      navigate('/cadastro/pronto', { state: done });
     } catch (ex) {
       const a = ex as ApiError;
       if (a.code === 'google_expirado' || a.code === 'google_ja_cadastrado') set('google', null);
       setServerError(a.details?.length ? `${a.message} ${a.details.map((d) => d.message).join(' ')}` : a.message);
-    } finally {
       setSending(false);
     }
   }
