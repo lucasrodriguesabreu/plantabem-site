@@ -741,6 +741,17 @@ describe('cuidados e avisos da semana', () => {
     assert.ok(!/\n/.test(t.params[1]!), 'resumo em uma linha');
   });
 
+  test('cadastro com o nono dígito usa a conversa que a Meta abriu sem ele', async () => {
+    const { customerId, contactId } = seed({ inboundAgoHours: 2 });
+    // A Meta informou o wa_id sem o 9; a conversa ainda não está ligada ao cadastro.
+    run(ctx.db, `UPDATE wa_contacts SET phone = '551187654321', customer_id = NULL WHERE id = ?`, contactId);
+    const r = await runWeeklyNotices(deps(''), MONDAY);
+    assert.equal(r.sent, 1, 'a janela de 24 h da conversa existente vale');
+    assert.equal((ctx.whatsapp.sent.at(-1) as { to: string }).to, '551187654321');
+    assert.equal(count(ctx.db, 'SELECT COUNT(*) AS n FROM wa_contacts'), 1, 'não cria um contato duplicado com o 9');
+    assert.equal(get<{ c: number }>(ctx.db, 'SELECT customer_id AS c FROM wa_contacts WHERE id = ?', contactId)!.c, customerId);
+  });
+
   test('não envia em outro dia, antes das 9 h, com aviso pausado ou para quem não está ativo', async () => {
     const { customerId, contactId } = seed({ inboundAgoHours: 2, day: 'ter' });
     assert.equal((await runWeeklyNotices(deps(''), MONDAY)).sent, 0, 'dia errado');

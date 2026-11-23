@@ -225,6 +225,27 @@ export function localPhoneCandidates(phone: string): string[] {
   return out;
 }
 
+/**
+ * Contato do WhatsApp que já existe para este telefone, com ou sem o nono dígito.
+ * O `phone` dele é o wa_id que a Meta informou ao receber uma mensagem; muitos
+ * números brasileiros continuam sem o 9 ali, e só esse formato cai na mesma
+ * conversa (e na janela de 24 h) que o cliente abriu. Prefere o que falou por último.
+ */
+export function findWaContactByPhone(
+  db: DB,
+  phone: string,
+): { id: number; phone: string; customerId: number | null } | undefined {
+  const candidates = localPhoneCandidates(phone).map((local) => `55${local}`);
+  return get<{ id: number; phone: string; customerId: number | null }>(
+    db,
+    `SELECT id, phone, customer_id AS customerId FROM wa_contacts
+      WHERE phone IN (${candidates.map(() => '?').join(', ')})
+      ORDER BY last_inbound_at IS NULL, last_inbound_at DESC, id DESC
+      LIMIT 1`,
+    ...candidates,
+  );
+}
+
 /** Liga uma foto (caminho no disco) à planta, uma vez só. */
 function linkPhoto(db: DB, plantId: number, media: string, waMessageId: string | null): number {
   const existing = get<{ id: number }>(db, 'SELECT id FROM plant_photos WHERE plant_id = ? AND media_path = ?', plantId, media);
