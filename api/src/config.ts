@@ -33,6 +33,8 @@ export interface Config {
     graphVersion: string;
   };
   anthropicApiKey: string;
+  /** Modelo da IA (ANTHROPIC_MODEL). Vazio = o padrão do código, o mais barato. */
+  anthropicModel: string;
   /** Client id OAuth do Google (tipo "Aplicativo da Web"). Vazio = sem botão do Google. */
   googleClientId: string;
   /** Pasta do site construído (web/dist). Preenchida, a API também serve o site. */
@@ -89,6 +91,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       graphVersion: (env.WHATSAPP_GRAPH_VERSION ?? 'v23.0').trim(),
     },
     anthropicApiKey: (env.ANTHROPIC_API_KEY ?? '').trim(),
+    anthropicModel: (env.ANTHROPIC_MODEL ?? '').trim(),
     googleClientId: (env.GOOGLE_CLIENT_ID ?? '').trim(),
     staticDir: (env.STATIC_DIR ?? '').trim(),
     // Sem a variável, um segredo novo a cada início: comprovantes em aberto deixam de valer ao reiniciar.

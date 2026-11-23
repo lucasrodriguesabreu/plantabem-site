@@ -510,6 +510,38 @@ describe('conversa com a IA (Claude falso)', () => {
 });
 
 describe('ClaudeAssistant (cliente do SDK falso, sem rede)', () => {
+  test('o padrão é o Haiku 5.5, sem fallback (que ele não aceita); com ANTHROPIC_MODEL volta o fallback', async () => {
+    const { ClaudeAssistant } = await import('../src/services/assistant.ts');
+    const calls: any[] = [];
+    const client = {
+      beta: {
+        messages: {
+          create: async (params: any) => {
+            calls.push(structuredClone(params));
+            return {
+              model: params.model,
+              stop_reason: 'end_turn',
+              content: [{ type: 'text', text: 'Oi!' }],
+              usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+            };
+          },
+        },
+      },
+    };
+    const turn = { context: 'c', history: [], message: { text: 'oi', images: [] } };
+    await new ClaudeAssistant({ apiKey: 'x', client: client as any }).respond(turn as any, async () => ({ ok: true, content: '' }));
+    assert.equal(calls[0].model, 'claude-haiku-5-5');
+    assert.equal(calls[0].fallbacks, undefined);
+    assert.equal(calls[0].betas, undefined);
+    assert.deepEqual(calls[0].output_config, { effort: 'low' });
+
+    const { loadConfig } = await import('../src/config.ts');
+    assert.equal(loadConfig({ ANTHROPIC_MODEL: ' claude-sonnet-5-5 ' }).anthropicModel, 'claude-sonnet-5-5');
+    await new ClaudeAssistant({ apiKey: 'x', model: 'claude-sonnet-5-5', client: client as any }).respond(turn as any, async () => ({ ok: true, content: '' }));
+    assert.equal(calls[1].model, 'claude-sonnet-5-5');
+    assert.equal(calls[1].fallbacks, 'default');
+  });
+
   test('monta o pedido com Opus 5.5, effort low, fallbacks, cache no sistema, foto em base64 e loop de ferramentas', async () => {
     const { ClaudeAssistant, SYSTEM_PROMPT } = await import('../src/services/assistant.ts');
     const calls: any[] = [];
@@ -537,7 +569,7 @@ describe('ClaudeAssistant (cliente do SDK falso, sem rede)', () => {
         },
       },
     };
-    const ai = new ClaudeAssistant({ apiKey: 'x', client: client as any });
+    const ai = new ClaudeAssistant({ apiKey: 'x', model: 'claude-opus-5-5', client: client as any });
     const toolCalls: string[] = [];
     const result = await ai.respond(
       {
