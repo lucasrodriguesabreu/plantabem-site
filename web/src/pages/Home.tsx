@@ -108,7 +108,7 @@ function ComoFunciona() {
               <li><span>Planta nova</span><HealthBadge state="analise" /></li>
             </ul>
           </Passo>
-          <Passo n={4} titulo="Receba o aviso da semana" texto="Um aviso no dia que você escolher, com os próximos 7 dias.">
+          <Passo n={4} titulo="Receba o aviso da semana" texto="Avisos no WhatsApp sempre que houver algo a fazer, com os próximos 7 dias.">
             <MiniSemana />
           </Passo>
         </ol>

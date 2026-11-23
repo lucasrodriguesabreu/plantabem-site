@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon, LIGHT_LABEL, PlantMark } from '../brand/Brand';
 import { api, ApiError, type Environment, type Light, type PetSpecies } from '../lib/api';
-import { PLANS, WEEKDAYS, perMonth, planById, reais, type Cycle, type PlanId, type Weekday } from '../lib/plans';
+import { PLANS, perMonth, planById, reais, type Cycle, type PlanId, type Weekday } from '../lib/plans';
 import { GoogleSignup } from '../components/GoogleSignup';
 import { WhatsAppAlternativa } from '../components/WhatsAppAlternativa';
 import './signup.css';
@@ -200,7 +200,7 @@ export function Signup() {
       } catch {
         /* ignorado */
       }
-      navigate('/cadastro/pronto', { state: { name: draft.name.split(' ')[0], paymentLink: res.paymentLink, plants: draft.plants, plan: draft.plan, cycle: draft.cycle, noticeDay: draft.noticeDay } });
+      navigate('/cadastro/pronto', { state: { name: draft.name.split(' ')[0], paymentLink: res.paymentLink, plants: draft.plants, plan: draft.plan, cycle: draft.cycle } });
     } catch (ex) {
       const a = ex as ApiError;
       if (a.code === 'google_expirado' || a.code === 'google_ja_cadastrado') set('google', null);
@@ -214,7 +214,6 @@ export function Signup() {
 
   const plan = planById(draft.plan);
   const price = draft.cycle === 'mensal' ? `R$ ${reais(plan.monthly)} por mês` : `R$ ${reais(plan.annual)} por ano (equivale a R$ ${perMonth(plan.annual)} por mês)`;
-  const dayLabel = WEEKDAYS.find((w) => w.id === draft.noticeDay)!.label;
   /** Botão do Google (ou o aviso de conta ligada). Aparece já na 1ª tela e de novo em "Seus dados". */
   const googleBlock = (orText: string, afterLink?: () => void) =>
     draft.google ? (
@@ -288,17 +287,6 @@ export function Signup() {
                 ))}
               </div>
             </fieldset>
-            <div className="campo">
-              <label htmlFor="noticeDay">Dia do aviso da semana</label>
-              <p className="dica" id="noticeDay-dica">Um aviso por semana no WhatsApp, com todas as plantas juntas. Dá para mudar depois.</p>
-              <select id="noticeDay" value={draft.noticeDay} onChange={(e) => set('noticeDay', e.target.value as Weekday)} aria-describedby="noticeDay-dica">
-                {WEEKDAYS.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.label}
-                  </option>
-                ))}
-              </select>
-            </div>
             <div className="etapa-acoes">
               <button className="btn">Continuar</button>
             </div>
@@ -476,7 +464,7 @@ export function Signup() {
               <section>
                 <h2 className="t3">Plano</h2>
                 <p>
-                  {plan.name}, até {plan.maxPlants} plantas · {price} · aviso toda {dayLabel.toLowerCase()}
+                  {plan.name}, até {plan.maxPlants} plantas · {price}
                 </p>
                 <button type="button" className="link-btn" onClick={() => setStep(0)}>
                   Editar

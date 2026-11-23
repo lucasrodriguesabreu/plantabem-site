@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { PlantMark } from '../brand/Brand';
 import { api, type Config, type Light } from '../lib/api';
-import { WEEKDAYS, perMonth, planById, reais, type Cycle, type PlanId, type Weekday } from '../lib/plans';
+import { perMonth, planById, reais, type Cycle, type PlanId } from '../lib/plans';
 import './pages.css';
 
 interface DoneState {
@@ -11,7 +11,6 @@ interface DoneState {
   plants?: { nickname: string; light: Light | '' }[];
   plan?: PlanId;
   cycle?: Cycle;
-  noticeDay?: Weekday;
 }
 
 export function Done() {
@@ -28,7 +27,6 @@ export function Done() {
   const whatsapp = config?.whatsappNumber || '';
   const plan = state.plan ? planById(state.plan) : null;
   const price = plan ? (state.cycle === 'anual' ? `R$ ${reais(plan.annual)} por ano (equivale a R$ ${perMonth(plan.annual)} por mês)` : `R$ ${reais(plan.monthly)} por mês`) : '';
-  const day = WEEKDAYS.find((w) => w.id === state.noticeDay)?.label.toLowerCase();
 
   return (
     <div className="pagina">
@@ -68,7 +66,7 @@ export function Done() {
             <h2 className="t3">Mande a primeira foto</h2>
             {whatsapp ? (
               <>
-                <p>Salve o número e mande a foto de cada planta, de longe e de perto. Quem responde é uma IA.{day ? ` O aviso da semana chega toda ${day}.` : ''}</p>
+                <p>Salve o número e mande a foto de cada planta, de longe e de perto. Quem responde é uma IA.</p>
                 <a className="btn btn--secondary" href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer">
                   Abrir o WhatsApp da Plantabem
                 </a>
