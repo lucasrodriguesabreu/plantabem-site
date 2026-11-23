@@ -10,7 +10,7 @@ import { all, get, openDb, run, type DB } from '../src/db.ts';
 import { hashPassword } from '../src/lib/password.ts';
 import { KeyedQueue } from '../src/lib/queue.ts';
 import type { Assistant, AssistantResult, AssistantTurn } from '../src/services/assistant.ts';
-import { TOOL_DEFINITIONS, createToolExecutor, type ToolExecutor } from '../src/services/assistantTools.ts';
+import { TOOL_DEFINITIONS, contactSnapshot, createToolExecutor, type ToolExecutor } from '../src/services/assistantTools.ts';
 import { DisabledGoogleAuth } from '../src/services/google.ts';
 import { runWeeklyNotices } from '../src/services/notices.ts';
 import { NoopWhatsAppService } from '../src/services/whatsapp.ts';
@@ -253,10 +253,9 @@ describe('conversa com a IA (Claude falso)', () => {
   let ctx: Ctx;
   beforeEach(() => (ctx = setup()));
 
-  test('o fluxo grava contato, consentimento, diagnóstico grátis, cliente e planta com foto', async () => {
+  test('o fluxo: aceite → cadastro → planta com foto → diagnóstico grátis → plano e link', async () => {
     const { assistant, whatsapp, db } = ctx;
     ctx.whatsapp.media.set('MEDIA1', { bytes: JPEG, mimeType: 'image/jpeg' });
-    ctx.whatsapp.media.set('MEDIA2', { bytes: JPEG, mimeType: 'image/jpeg' });
 
     // 1. Primeiro contato: pedido de consentimento com botões e link da privacidade.
     await send(ctx, msg.text('Oi, minha planta está morrendo'));
@@ -268,65 +267,43 @@ describe('conversa com a IA (Claude falso)', () => {
     assert.ok(prompt.kind === 'buttons' && prompt.text.includes('https://plantabem.exemplo/privacidade'));
     assert.match(prompt.kind === 'buttons' ? prompt.text : '', /inteligência artificial/);
 
-    // 2. Toca em "Aceito": consentimento gravado e a IA continua.
+    // 2. Toca em "Aceito": consentimento gravado e a IA abre o cadastro.
     assistant.steps.push(async (turn) => {
       assert.match(turn.context, /"consentimento_lgpd": true/);
-      return 'Obrigada! Eu sou uma IA. Me manda uma foto da planta.';
+      assert.match(turn.context, /"proxima_etapa": "cadastro"/);
+      return 'Obrigada! Sou uma IA. Para começar o teste grátis, posso te chamar de Maria?';
     });
     await send(ctx, msg.button('lgpd_aceito', 'Aceito'));
     assert.ok(contactOf(db)!.consentAt);
 
-    // 3. Foto: diagnóstico grátis.
+    // 3. Cadastro com nome, cidade e e-mail (o telefone é o do WhatsApp).
     assistant.steps.push(async (turn, tools) => {
-      assert.equal(turn.message.images.length, 1, 'a foto chega em base64');
-      assert.equal(turn.message.images[0]!.mediaType, 'image/jpeg');
-      assert.equal(Buffer.from(turn.message.images[0]!.base64, 'base64').length, JPEG.length);
-      const r = await tools('registrar_diagnostico', {
-        planta_id: null,
-        estado: 'atencao',
-        toxicidade: 'incerta',
-        titulo: 'Excesso de rega',
-        orientacao: 'Espere a terra secar.',
-      });
+      assert.match(turn.context, /"proxima_etapa": "cadastro"/);
+      const r = await tools('cadastrar_cliente', { nome: 'Maria Souza', cidade: 'Campinas, SP', email: 'Maria@Exemplo.com' });
       assert.ok(r.ok, r.content);
-      return 'Parece excesso de rega. Quer assinar?';
+      return 'Cadastro feito! Qual planta você quer acompanhar?';
     });
-    await send(ctx, msg.image('MEDIA1', 'é essa'));
-    const afterDiag = contactOf(db)!;
-    assert.ok(afterDiag.freeDiagnosisAt);
-    assert.equal(afterDiag.stage, 'teste');
-
-    // 4. Cadastro e link de pagamento.
-    assistant.steps.push(async (_turn, tools) => {
-      const r = await tools('cadastrar_cliente', {
-        nome: 'Maria Souza',
-        cidade: 'Campinas, SP',
-        plano: 'vaso',
-        ciclo: 'mensal',
-        dia_aviso: 'seg',
-        email: null,
-      });
-      assert.ok(r.ok, r.content);
-      const link = await tools('link_pagamento', {});
-      assert.equal(JSON.parse(link.content).link, 'https://pagamento.exemplo/teste');
-      return 'Pronto! Pague aqui: https://pagamento.exemplo/teste';
-    });
-    await send(ctx, msg.text('Sou Maria, de Campinas. Quero o Vaso mensal, aviso na segunda.'));
-    const customer = get<{ id: number; source: string; status: string; whatsapp: string; plan: string; consent: string }>(
+    await send(ctx, msg.text('Sou Maria Souza, de Campinas, maria@exemplo.com'));
+    const customer = get<{ id: number; source: string; status: string; whatsapp: string; plan: string; email: string; consent: string }>(
       db,
-      'SELECT id, source, status, whatsapp, plan, lgpd_consent_at AS consent FROM customers',
+      'SELECT id, source, status, whatsapp, plan, email, lgpd_consent_at AS consent FROM customers',
     )!;
     assert.equal(customer.source, 'whatsapp');
     assert.equal(customer.status, 'aguardando_pagamento');
     assert.equal(customer.whatsapp, '11987654321');
     assert.equal(customer.plan, 'vaso');
+    assert.equal(customer.email, 'maria@exemplo.com');
     assert.equal(customer.consent, contactOf(db)!.consentAt);
     assert.equal(contactOf(db)!.customerId, customer.id);
-    assert.equal(contactOf(db)!.stage, 'cadastro');
+    assert.equal(contactOf(db)!.stage, 'teste');
 
-    // 5. Planta cadastrada a partir da foto.
-    assistant.steps.push(async (_turn, tools) => {
-      const r = await tools('cadastrar_planta', {
+    // 4. Dados da planta + foto: cadastra a planta, diagnostica e define a rotina na mesma rodada.
+    assistant.steps.push(async (turn, tools) => {
+      assert.match(turn.context, /"proxima_etapa": "planta"/);
+      assert.equal(turn.message.images.length, 1, 'a foto chega em base64');
+      assert.equal(turn.message.images[0]!.mediaType, 'image/jpeg');
+      assert.equal(Buffer.from(turn.message.images[0]!.base64, 'base64').length, JPEG.length);
+      const p = await tools('cadastrar_planta', {
         apelido: 'Costela da sala',
         especie: 'Costela-de-adão (Monstera deliciosa)',
         luz: 'meia_sombra',
@@ -336,16 +313,40 @@ describe('conversa com a IA (Claude falso)', () => {
         usar_foto_atual: true,
         usar_diagnostico_gratis: false,
       });
-      assert.ok(r.ok, r.content);
-      return 'Cadastrei a Costela da sala!';
+      assert.ok(p.ok, p.content);
+      const plantaId = JSON.parse(p.content).planta_id as number;
+      const d = await tools('registrar_diagnostico', {
+        planta_id: plantaId, estado: 'atencao', toxicidade: 'incerta', titulo: 'Excesso de rega', orientacao: 'Espere a terra secar.',
+      });
+      assert.ok(d.ok, d.content);
+      const c = await tools('definir_cuidados', { planta_id: plantaId, rega_a_cada_dias: 7, adubacao_a_cada_dias: 30, revisao_a_cada_dias: null });
+      assert.ok(c.ok, c.content);
+      return 'Parece excesso de rega: espere a terra secar e regue a cada 7 dias.';
     });
-    await send(ctx, msg.image('MEDIA2', 'cadastra essa, fica na sala'));
+    await send(ctx, msg.image('MEDIA1', 'costela da sala, perto da janela, meia sombra, vaso de plástico'));
 
-    const plant = get<{ id: number; location: string; species: string }>(db, 'SELECT id, location, species FROM plants')!;
+    const plant = get<{ id: number; location: string; health: string }>(db, 'SELECT id, location, health FROM plants')!;
     assert.equal(plant.location, 'sala, perto da janela');
+    assert.equal(plant.health, 'atencao');
     const photo = get<{ mediaPath: string }>(db, 'SELECT media_path AS mediaPath FROM plant_photos WHERE plant_id = ?', plant.id)!;
     assert.ok(fs.existsSync(path.join(ctx.mediaDir, photo.mediaPath)), 'foto salva em disco');
     assert.equal(count(db, `SELECT COUNT(*) AS n FROM plant_records WHERE plant_id = ? AND kind = 'cadastro'`, plant.id), 1);
+    assert.equal(count(db, `SELECT COUNT(*) AS n FROM plant_records WHERE plant_id = ? AND kind = 'diagnostico'`, plant.id), 1);
+    assert.equal(count(db, 'SELECT COUNT(*) AS n FROM reminders WHERE plant_id = ?', plant.id), 2);
+    assert.ok(contactOf(db)!.freeDiagnosisAt);
+
+    // 5. Plano escolhido no fim, e o link de pagamento.
+    assistant.steps.push(async (turn, tools) => {
+      assert.match(turn.context, /"proxima_etapa": "plano"/);
+      const r = await tools('escolher_plano', { plano: 'varanda', ciclo: 'anual' });
+      assert.ok(r.ok, r.content);
+      const link = await tools('link_pagamento', {});
+      assert.equal(JSON.parse(link.content).link, 'https://pagamento.exemplo/teste');
+      return 'Pronto! Pague aqui: https://pagamento.exemplo/teste';
+    });
+    await send(ctx, msg.text('Quero o Varanda anual'));
+    const chosen = get<{ plan: string; cycle: string }>(db, 'SELECT plan, cycle FROM customers')!;
+    assert.deepEqual({ ...chosen }, { plan: 'varanda', cycle: 'anual' });
 
     // Respostas da IA gravadas e enviadas; custo registrado por chamada.
     assert.equal(count(db, `SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'out' AND author = 'ia'`), 5);
@@ -356,19 +357,47 @@ describe('conversa com a IA (Claude falso)', () => {
 
     // Histórico: a IA vê as mensagens anteriores.
     const lastTurn = assistant.turns.at(-1)!;
-    assert.ok(lastTurn.history.some((h) => h.role === 'assistant' && h.text.includes('Pague aqui')));
+    assert.ok(lastTurn.history.some((h) => h.role === 'assistant' && h.text.includes('excesso de rega')));
   });
 
-  test('o diagnóstico grátis é um só para quem não assina', async () => {
+  test('o servidor garante a ordem do teste grátis', async () => {
     await consented(ctx);
-    const args = { planta_id: null, estado: 'bem', toxicidade: 'incerta', titulo: 'Tudo bem', orientacao: 'Siga assim.' };
-    ctx.assistant.steps.push(async (_t, tools) => ((await tools('registrar_diagnostico', args)).ok ? 'ok' : 'erro'));
-    ctx.assistant.steps.push(async (_t, tools) => ((await tools('registrar_diagnostico', args)).ok ? 'ok' : 'erro'));
-    await send(ctx, msg.text('olha essa'));
-    await send(ctx, msg.text('e essa outra?'));
-    const results = ctx.assistant.toolResults.filter((r) => r.name === 'registrar_diagnostico');
-    assert.deepEqual(results.map((r) => r.ok), [true, false]);
-    assert.match(results[1]!.content.erro, /grátis/);
+    const contactId = contactOf(ctx.db)!.id;
+    const photo = { waMessageId: null, mediaPath: `${contactId}/foto.jpg`, mediaPaths: [`${contactId}/foto.jpg`] };
+    const withPhoto = createToolExecutor({ db: ctx.db, payment: ctx.services.payment, contactId, inbound: photo });
+    const noPhoto = createToolExecutor({ db: ctx.db, payment: ctx.services.payment, contactId, inbound: null });
+    const erro = (r: { content: string }) => JSON.parse(r.content).erro as string;
+    const step = () => contactSnapshot(ctx.db, contactId).proxima_etapa;
+    const plant = { especie: null, luz: 'sombra', ambiente: 'dentro', vaso: 'barro', lugar: 'sala', usar_foto_atual: true, usar_diagnostico_gratis: false };
+    const diag = { estado: 'bem', toxicidade: 'incerta', titulo: 'Tudo bem', orientacao: 'Siga assim.' };
+
+    assert.equal(step(), 'cadastro');
+    // Diagnóstico antes do cadastro e da planta: recusado.
+    assert.match(erro(await withPhoto('registrar_diagnostico', { planta_id: null, ...diag })), /cadastr/);
+    // Cadastro exige o e-mail, e válido.
+    assert.equal((await noPhoto('cadastrar_cliente', { nome: 'Maria', cidade: 'Campinas, SP', email: '' })).ok, false);
+    assert.match(erro(await noPhoto('cadastrar_cliente', { nome: 'Maria', cidade: 'Campinas, SP', email: 'maria@' })), /E-mail inválido/);
+    assert.ok((await noPhoto('cadastrar_cliente', { nome: 'Maria', cidade: 'Campinas, SP', email: 'maria@exemplo.com' })).ok);
+    assert.equal(step(), 'planta');
+
+    const p = await withPhoto('cadastrar_planta', { apelido: 'Costela', ...plant });
+    assert.ok(p.ok, p.content);
+    const plantaId = JSON.parse(p.content).planta_id as number;
+    assert.equal(step(), 'diagnostico');
+    // O teste grátis cobre 1 planta.
+    assert.match(erro(await withPhoto('cadastrar_planta', { apelido: 'Outra', ...plant })), /1 planta/);
+    // Diagnóstico sem foto nesta mensagem: recusado; com foto: vale uma vez só.
+    assert.match(erro(await noPhoto('registrar_diagnostico', { planta_id: plantaId, ...diag })), /foto/);
+    assert.ok((await withPhoto('registrar_diagnostico', { planta_id: plantaId, ...diag })).ok);
+    assert.equal(step(), 'plano');
+    assert.match(erro(await withPhoto('registrar_diagnostico', { planta_id: plantaId, ...diag })), /grátis/);
+
+    assert.ok((await noPhoto('escolher_plano', { plano: 'jardim', ciclo: 'mensal' })).ok);
+    run(ctx.db, `UPDATE customers SET status = 'ativo'`);
+    assert.equal(step(), 'cliente');
+    assert.match(erro(await noPhoto('escolher_plano', { plano: 'vaso', ciclo: 'mensal' })), /ativa/);
+    // Assinante cadastra mais plantas, até o limite do plano.
+    assert.ok((await withPhoto('cadastrar_planta', { apelido: 'Outra', ...plant })).ok);
   });
 
   test('o limite de plantas do plano é respeitado', async () => {
@@ -471,8 +500,8 @@ describe('conversa com a IA (Claude falso)', () => {
     ctx.whatsapp.media.set('MEDIA9', { bytes: JPEG, mimeType: 'image/jpeg' });
     await consented(ctx);
     ctx.assistant.steps.push(async (_t, tools) => {
-      await tools('cadastrar_cliente', { nome: 'Maria', cidade: 'Campinas', plano: 'vaso', ciclo: 'mensal', dia_aviso: 'qua', email: null });
-      await tools('cadastrar_planta', {
+      await tools('cadastrar_cliente', { nome: 'Maria', cidade: 'Campinas', email: 'maria@exemplo.com' });
+      const p = await tools('cadastrar_planta', {
         apelido: 'Lírio',
         especie: null,
         luz: 'sombra',
@@ -482,7 +511,9 @@ describe('conversa com a IA (Claude falso)', () => {
         usar_foto_atual: true,
         usar_diagnostico_gratis: false,
       });
-      await tools('registrar_diagnostico', { planta_id: null, estado: 'analise', toxicidade: 'segura', titulo: 'Em análise', orientacao: 'Mande outra foto.' });
+      const plantaId = JSON.parse(p.content).planta_id as number;
+      const d = await tools('registrar_diagnostico', { planta_id: plantaId, estado: 'analise', toxicidade: 'segura', titulo: 'Em análise', orientacao: 'Mande outra foto.' });
+      assert.ok(d.ok, d.content);
       return 'Cadastrei!';
     });
     await send(ctx, msg.image('MEDIA9', 'meu lírio'));
@@ -636,21 +667,23 @@ describe('foto guiada: várias fotos, diagnóstico guardado e foto grande', () =
     assert.equal(count(db, 'SELECT COUNT(*) AS n FROM wa_messages WHERE contact_id = ? AND direction = ? AND processed_at IS NOT NULL', contactId, 'in'), 2);
   });
 
-  test('o diagnóstico grátis fica guardado e entra na ficha quando a planta é cadastrada', async () => {
-    const { db, assistant, whatsapp } = ctx;
-    whatsapp.media.set('G1', { bytes: JPEG, mimeType: 'image/jpeg' });
+  test('diagnóstico grátis antigo (feito antes do cadastro) entra na ficha quando a planta é cadastrada', async () => {
+    const { db } = ctx;
     await consented(ctx);
-    assistant.steps.push(async (_t, tools) => {
-      await tools('registrar_diagnostico', {
-        planta_id: null, estado: 'atencao', toxicidade: 'incerta', titulo: 'Excesso de rega', orientacao: 'Espere a terra secar.',
-      });
-      return 'Diagnóstico feito.';
-    });
-    await send(ctx, msg.image('G1', 'minha planta'));
     const contact = contactOf(db)!;
-    const free = get<{ id: number; plantId: number | null; title: string }>(db, 'SELECT id, plant_id AS plantId, title FROM wa_diagnoses WHERE contact_id = ?', contact.id)!;
-    assert.equal(free.plantId, null);
-    assert.equal(free.title, 'Excesso de rega');
+    // Contato do fluxo anterior: o diagnóstico grátis foi gravado sem planta.
+    const now0 = new Date().toISOString();
+    run(db, 'UPDATE wa_contacts SET free_diagnosis_at = ? WHERE id = ?', now0, contact.id);
+    const free = {
+      id: Number(
+        run(
+          db,
+          `INSERT INTO wa_diagnoses (contact_id, plant_id, health, toxicity, title, guidance, media_paths, created_at)
+           VALUES (?, NULL, 'atencao', 'incerta', 'Excesso de rega', 'Espere a terra secar.', ?, ?)`,
+          contact.id, JSON.stringify([`${contact.id}/antiga.jpg`]), now0,
+        ).lastInsertRowid,
+      ),
+    };
 
     // Vira cliente (atalho) e cadastra a planta usando o diagnóstico grátis.
     const now = new Date().toISOString();
@@ -676,8 +709,15 @@ describe('foto guiada: várias fotos, diagnóstico guardado e foto grande', () =
     const { db, assistant, whatsapp } = ctx;
     whatsapp.media.set('P1', { bytes: JPEG, mimeType: 'image/jpeg' });
     await consented(ctx);
+    let plantaId = 0;
     assistant.steps.push(async (_t, tools) => {
-      await tools('registrar_diagnostico', { planta_id: null, estado: 'bem', toxicidade: 'incerta', titulo: 'Tudo certo', orientacao: 'Siga assim.' });
+      await tools('cadastrar_cliente', { nome: 'Maria', cidade: 'Campinas, SP', email: 'maria@exemplo.com' });
+      const p = await tools('cadastrar_planta', {
+        apelido: 'Costela', especie: null, luz: 'sombra', ambiente: 'dentro', vaso: 'barro', lugar: 'sala', usar_foto_atual: true, usar_diagnostico_gratis: false,
+      });
+      plantaId = JSON.parse(p.content).planta_id;
+      const d = await tools('registrar_diagnostico', { planta_id: plantaId, estado: 'bem', toxicidade: 'incerta', titulo: 'Tudo certo', orientacao: 'Siga assim.' });
+      assert.ok(d.ok, d.content);
       return 'Pronto.';
     });
     await send(ctx, msg.image('P1'));
@@ -687,7 +727,7 @@ describe('foto guiada: várias fotos, diagnóstico guardado e foto grande', () =
     const body = await res.json();
     assert.equal(body.diagnoses.length, 1);
     assert.equal(body.diagnoses[0].title, 'Tudo certo');
-    assert.equal(body.diagnoses[0].plantId, null);
+    assert.equal(body.diagnoses[0].plantId, plantaId);
     assert.equal(body.diagnoses[0].photoUrls.length, 1);
     assert.match(body.diagnoses[0].photoUrls[0], /^\/api\/whatsapp\/messages\/\d+\/media$/);
   });

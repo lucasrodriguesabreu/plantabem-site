@@ -48,12 +48,13 @@ const S = {
   ver_contexto: z.strictObject({}),
   registrar_consentimento: z.strictObject({}),
   cadastrar_cliente: z.strictObject({
-    nome: z.string().describe('Nome do cliente, como ele se apresentou.'),
+    nome: z.string().describe('Nome do cliente, como ele confirmou.'),
     cidade: z.string().describe('Cidade e estado, ex.: "Campinas, SP".'),
+    email: z.string().describe('E-mail que o cliente informou.'),
+  }),
+  escolher_plano: z.strictObject({
     plano: z.enum(PLANS).describe('vaso (até 5 plantas), varanda (até 15) ou jardim (até 40).'),
     ciclo: z.enum(CYCLES),
-    dia_aviso: z.enum(WEEKDAYS).describe('Dia da semana em que o cliente quer receber o aviso.'),
-    email: z.string().nullable().describe('E-mail, só se o cliente informou.'),
   }),
   cadastrar_planta: z.strictObject({
     apelido: z.string().describe('Como o cliente chama a planta, ex.: "a costela da sala".'),
@@ -108,12 +109,14 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   registrar_consentimento:
     'Grava o aceite à política de privacidade. Só funciona se a última mensagem do cliente foi o toque no botão "Aceito".',
   cadastrar_cliente:
-    'Cria o cadastro do cliente (assinatura aguardando pagamento) depois que ele informou nome, cidade, plano, ciclo e dia do aviso. Depois chame link_pagamento.',
+    'Etapa "cadastro": cria o cadastro do cliente (teste grátis, aguardando pagamento) com nome, cidade e e-mail, os três informados por ele. O telefone é o deste WhatsApp.',
+  escolher_plano:
+    'Etapa "plano": grava o plano e o ciclo que o cliente escolheu (só antes de pagar). Depois chame link_pagamento.',
   cadastrar_planta:
-    'Cadastra uma planta na ficha do cliente. Respeita o limite de plantas do plano. Exige cadastro do cliente.',
+    'Etapa "planta": cadastra a planta na ficha, depois de ter apelido, lugar, luz, ambiente, vaso e a foto. No teste grátis cabe 1 planta; assinantes respeitam o limite do plano.',
   ficha_planta: 'Lê a ficha de uma planta do cliente: dados, fotos, histórico de registros e próximos cuidados.',
   registrar_diagnostico:
-    'Grava um diagnóstico. Com planta_id, entra no histórico da ficha. Com planta_id null, marca o uso do diagnóstico grátis.',
+    'Grava um diagnóstico no histórico da planta (planta_id). No teste grátis, é o diagnóstico da planta cadastrada, com a foto desta mensagem, e só vale uma vez.',
   definir_cuidados:
     'Define ou atualiza a rotina de cuidados de uma planta (rega, adubação, revisão) em dias. É o que alimenta o aviso semanal: chame depois de cadastrar a planta e quando um diagnóstico mudar a rotina.',
   pausar_avisos: 'Pausa ou retoma o aviso semanal deste cliente, a pedido dele.',
@@ -279,6 +282,20 @@ function addRecord(
   );
 }
 
+/**
+ * Em que ponto do caminho o contato está, calculado do banco (a IA segue isto,
+ * não a própria memória): aceite → cadastro → planta → diagnostico → plano → cliente.
+ */
+export type NextStep = 'aceite' | 'cadastro' | 'planta' | 'diagnostico' | 'plano' | 'cliente';
+export function nextStep(contact: ContactRow, customer: CustomerRow | null, plants: number): NextStep {
+  if (!contact.consentAt) return 'aceite';
+  if (customer?.status === 'ativo') return 'cliente';
+  if (!customer || customer.status === 'cancelado') return 'cadastro';
+  if (plants === 0) return 'planta';
+  if (!contact.freeDiagnosisAt) return 'diagnostico';
+  return 'plano';
+}
+
 /** Visão do contato que a IA recebe no início de cada conversa e em `ver_contexto`. */
 export function contactSnapshot(db: DB, contactId: number) {
   const contact = loadContact(db, contactId);
@@ -294,6 +311,7 @@ export function contactSnapshot(db: DB, contactId: number) {
     : [];
   const plan = customer ? PLAN_TABLE[customer.plan] : null;
   return {
+    proxima_etapa: nextStep(contact, customer, plants.length),
     contato: {
       nome_no_whatsapp: contact.profileName,
       etapa: contact.stage,
@@ -347,8 +365,8 @@ const handlers: Handlers = {
     }
     const name = need(clip(input.nome, 120), 'Nome');
     const city = need(clip(input.cidade, 120), 'Cidade');
-    const email = clip(input.email, 200)?.toLowerCase() ?? null;
-    if (email && !z.email().safeParse(email).success) throw new ToolError('E-mail inválido.');
+    const email = need(clip(input.email, 200)?.toLowerCase() ?? null, 'E-mail');
+    if (!z.email().safeParse(email).success) throw new ToolError('E-mail inválido: peça para o cliente conferir.');
     const candidates = localPhoneCandidates(contact.phone);
     const now = nowISO();
     const customerId = transaction(db, () => {
@@ -366,18 +384,31 @@ const handlers: Handlers = {
             db,
             `INSERT INTO customers (name, whatsapp, email, city, plan, cycle, notice_day, status, source,
                                     lgpd_consent, lgpd_consent_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'aguardando_pagamento', 'whatsapp', 1, ?, ?, ?)`,
-            name, candidates[0], email, city, input.plano, input.ciclo, input.dia_aviso, contact.consentAt, now, now,
+             VALUES (?, ?, ?, ?, 'vaso', 'mensal', 'seg', 'aguardando_pagamento', 'whatsapp', 1, ?, ?, ?)`,
+            name, candidates[0], email, city, contact.consentAt, now, now,
           ).lastInsertRowid,
         );
-      run(db, `UPDATE wa_contacts SET customer_id = ?, stage = 'cadastro' WHERE id = ?`, id, contact.id);
+      // Teste grátis: o plano é escolhido no fim, depois do diagnóstico.
+      run(db, `UPDATE wa_contacts SET customer_id = ?, stage = 'teste' WHERE id = ?`, id, contact.id);
       return id;
     });
+    return { ok: true, cliente_id_interno: customerId, status: 'teste_gratis', proxima_etapa: 'planta' };
+  },
+
+  escolher_plano: (ctx, input) => {
+    const { db } = ctx;
+    const contact = loadContact(db, ctx.contactId);
+    const customer = requireCustomer(db, contact);
+    if (customer.status === 'ativo') {
+      throw new ToolError('O cliente já tem assinatura ativa. Troca de plano é com uma sócia: chame encaminhar_socia se ele pedir.');
+    }
+    const plants = get<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM plants WHERE customer_id = ?', customer.id)!.n;
     const plan = PLAN_TABLE[input.plano];
+    if (plants > plan.maxPlants) throw new ToolError(`O plano ${plan.name} cobre até ${plan.maxPlants} plantas e o cliente já tem ${plants}.`);
+    run(db, 'UPDATE customers SET plan = ?, cycle = ?, updated_at = ? WHERE id = ?', input.plano, input.ciclo, nowISO(), customer.id);
+    run(db, `UPDATE wa_contacts SET stage = 'cadastro' WHERE id = ?`, contact.id);
     return {
       ok: true,
-      cliente_id_interno: customerId,
-      status: 'aguardando_pagamento',
       plano: plan.name,
       ciclo: input.ciclo,
       valor: `R$ ${(planPrice(input.plano, input.ciclo) / 100).toFixed(2).replace('.', ',')}`,
@@ -394,6 +425,9 @@ const handlers: Handlers = {
     const now = nowISO();
     const plantId = transaction(db, () => {
       const n = get<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM plants WHERE customer_id = ?', customer.id)!.n;
+      if (customer.status !== 'ativo' && n >= 1) {
+        throw new ToolError('O teste grátis cobre 1 planta, e ela já está cadastrada. Para mais plantas, convide a assinar (escolher_plano e link_pagamento).');
+      }
       if (n >= plan.maxPlants) {
         const next = smallestPlanFor(n + 1);
         throw new ToolError(
@@ -478,6 +512,15 @@ const handlers: Handlers = {
       throw new ToolError(
         'O diagnóstico grátis deste contato já foi usado e ele ainda não tem assinatura ativa. Não dê um novo diagnóstico: convide para assinar.',
       );
+    }
+    if (!subscribed) {
+      // Teste grátis: a planta entra na ficha antes, e o diagnóstico usa a foto desta mensagem.
+      if (input.planta_id === null) {
+        throw new ToolError('No teste grátis, primeiro faça o cadastro (cadastrar_cliente) e cadastre a planta (cadastrar_planta); depois diagnostique com o planta_id.');
+      }
+      if (!ctx.inbound?.mediaPaths?.length && !ctx.inbound?.mediaPath) {
+        throw new ToolError('Sem foto nesta mensagem: peça a foto da planta inteira com o vaso antes de diagnosticar.');
+      }
     }
     // Na dúvida, nunca "segura".
     const toxicity = input.estado === 'analise' && input.toxicidade === 'segura' ? 'incerta' : input.toxicidade;
