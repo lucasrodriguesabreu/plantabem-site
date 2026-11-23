@@ -2,6 +2,7 @@ import { all, get, run } from '../db.ts';
 import { nowISO, todayISO } from '../lib/dates.ts';
 import { weekCare, type WeekCare } from '../lib/week.ts';
 import { WEEKDAYS, type Weekday } from '../types.ts';
+import { findWaContactByPhone } from './assistantTools.ts';
 import { sendAndRecord, type ConversationDeps } from './conversation.ts';
 import { toWaNumber } from './whatsapp.ts';
 
@@ -87,30 +88,42 @@ export async function runWeeklyNotices(deps: ConversationDeps, now: Date = new D
 
   for (const row of due) {
     if (row.lastNoticeAt && todayISO(new Date(row.lastNoticeAt)) === today) { result.skipped++; continue; }
-    if (row.paused) { result.skipped++; continue; }
 
-    const windowOpen = row.lastInboundAt ? now.getTime() - Date.parse(row.lastInboundAt) < WINDOW_MS : false;
-    if (!windowOpen && !config.noticeTemplate) { result.skipped++; continue; }
-
-    // Cliente do site que nunca escreveu: o contato nasce aqui, com o aceite do cadastro.
+    // Cadastro do site ainda sem conversa ligada: se o cliente já escreveu (com ou sem
+    // o nono dígito, como a Meta informar), liga aquela conversa — é a janela dela que vale.
     let contactId = row.contactId;
+    let lastInboundAt = row.lastInboundAt;
+    let paused = row.paused;
     if (contactId === null) {
-      const phone = toWaNumber(row.whatsapp);
-      const existing = get<{ id: number; customerId: number | null }>(db, 'SELECT id, customer_id AS customerId FROM wa_contacts WHERE phone = ?', phone);
+      const existing = findWaContactByPhone(db, row.whatsapp);
       if (existing) {
         // O número já tem conversa, ligada a outro cadastro: não mexe.
         if (existing.customerId !== null && existing.customerId !== row.customerId) { result.skipped++; continue; }
         run(db, 'UPDATE wa_contacts SET customer_id = ? WHERE id = ?', row.customerId, existing.id);
+        const linked = get<{ lastInboundAt: string | null; paused: number }>(
+          db,
+          'SELECT last_inbound_at AS lastInboundAt, paused_notices AS paused FROM wa_contacts WHERE id = ?',
+          existing.id,
+        )!;
         contactId = existing.id;
-      } else {
-        contactId = Number(
-          run(
-            db,
-            `INSERT INTO wa_contacts (phone, profile_name, customer_id, stage, consent_at, created_at) VALUES (?, ?, ?, 'cliente', ?, ?)`,
-            phone, row.name, row.customerId, row.consentAt, nowISO(),
-          ).lastInsertRowid,
-        );
+        lastInboundAt = linked.lastInboundAt;
+        paused = linked.paused;
       }
+    }
+    if (paused) { result.skipped++; continue; }
+
+    const windowOpen = lastInboundAt ? now.getTime() - Date.parse(lastInboundAt) < WINDOW_MS : false;
+    if (!windowOpen && !config.noticeTemplate) { result.skipped++; continue; }
+
+    // Cliente do site que nunca escreveu: o contato nasce aqui, com o aceite do cadastro.
+    if (contactId === null) {
+      contactId = Number(
+        run(
+          db,
+          `INSERT INTO wa_contacts (phone, profile_name, customer_id, stage, consent_at, created_at) VALUES (?, ?, ?, 'cliente', ?, ?)`,
+          toWaNumber(row.whatsapp), row.name, row.customerId, row.consentAt, nowISO(),
+        ).lastInsertRowid,
+      );
     }
 
     const items = weekCare(db, row.customerId, today);

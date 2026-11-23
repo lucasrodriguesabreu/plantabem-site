@@ -10,7 +10,7 @@ import { PLANT_COLS, REMINDER_COLS, plain } from '../lib/mappers.ts';
 import { MAX_MEDIA_BYTES, deleteMediaFile, mimeOf, resolveMedia, saveMedia, sniffImage } from '../lib/media.ts';
 import { whatsapp as whatsappField } from '../lib/schemas.ts';
 import { PLAN_TABLE } from '../plans.ts';
-import { localPhoneCandidates } from '../services/assistantTools.ts';
+import { findWaContactByPhone, localPhoneCandidates } from '../services/assistantTools.ts';
 import { GoogleAuthError } from '../services/google.ts';
 import { NoopWhatsAppService, maskPhone, toWaNumber } from '../services/whatsapp.ts';
 import { ENVIRONMENT, LIGHT, type AppEnv, type CustomerUser, type Deps, type PlanId } from '../types.ts';
@@ -157,7 +157,8 @@ export function meRoutes({ db, config, services }: Deps, limiter: MiddlewareHand
           now.toISOString(),
         );
       });
-      const to = toWaNumber(customer.whatsapp);
+      // O número que a Meta já usa para este cliente (às vezes sem o nono dígito); senão, o do cadastro.
+      const to = findWaContactByPhone(db, customer.whatsapp)?.phone ?? toWaNumber(customer.whatsapp);
       try {
         if (config.loginTemplate) await services.whatsapp.sendTemplate(to, config.loginTemplate, [code]);
         else await services.whatsapp.sendText(to, `Plantabem: seu código de acesso é ${code}. Ele vale por 10 minutos. Não passe este código para ninguém.`);

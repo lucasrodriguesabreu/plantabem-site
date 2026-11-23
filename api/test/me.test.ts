@@ -104,6 +104,16 @@ describe('área do cliente: login', () => {
     assert.equal(ctx.whatsapp.sent.length, 1);
   });
 
+  test('o código vai para o número que a Meta usa na conversa (sem o nono dígito)', async () => {
+    const ctx = setup();
+    await signup(ctx, '(11) 98765-4321');
+    const now = new Date().toISOString();
+    // O cliente já escreveu e a Meta informou o wa_id sem o 9.
+    run(ctx.db, `INSERT INTO wa_contacts (phone, last_inbound_at, created_at) VALUES ('551187654321', ?, ?)`, now, now);
+    await login(ctx, '(11) 98765-4321');
+    assert.equal(ctx.whatsapp.sent.at(-1)!.to, '551187654321');
+  });
+
   test('código errado 5 vezes invalida o código', async () => {
     const ctx = setup();
     await signup(ctx, '(11) 98765-4321');
