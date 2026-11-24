@@ -4,6 +4,14 @@ import { loadConfig } from './config.ts';
 import { openDb } from './db.ts';
 
 const config = loadConfig();
+
+const missingDb = (['host', 'database', 'user', 'password'] as const)
+  .filter((key) => !config.mysql[key])
+  .map((key) => `DB_${key === 'database' ? 'NAME' : key.toUpperCase()}`);
+if (missingDb.length > 0) {
+  throw new Error(`variáveis de ambiente do MySQL ausentes: ${missingDb.join(', ')}`);
+}
+
 const db = await openDb(config.mysql);
 
 if (!config.mercadoPago.accessToken) {
