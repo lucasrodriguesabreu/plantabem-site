@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
-import { get, openDb, run } from '../src/db.ts';
-import { todayISO } from '../src/lib/dates.ts';
+import { all, get, openDb, run } from '../src/db.ts';
+import { addDays, todayISO } from '../src/lib/dates.ts';
 import { NoopAssistant } from '../src/services/assistant.ts';
 import { DisabledGoogleAuth } from '../src/services/google.ts';
 import { NoopWhatsAppService } from '../src/services/whatsapp.ts';
+import { FixedWeather, type WeatherService } from '../src/services/weather.ts';
 
 const ORIGIN = 'http://localhost:5173';
 
-function setup() {
+function setup(weather?: WeatherService) {
   const db = openDb(':memory:');
   const whatsapp = new NoopWhatsAppService({ quiet: true });
   const config = { ...loadConfig({}), dbPath: ':memory:', webOrigin: ORIGIN };
@@ -22,6 +23,7 @@ function setup() {
       payment: { createCheckout: async () => ({ url: '' }) },
       assistant: new NoopAssistant(),
       google: new DisabledGoogleAuth(),
+      weather,
     },
     limits: { signup: 1000, login: 1000 },
   });
@@ -192,6 +194,41 @@ describe('área do cliente: plantas e painel', () => {
     assert.equal(done.status, 200);
     const detail = await req(ctx, 'GET', `/api/me/plants/${p.id}`, undefined, cookie);
     assert.equal(detail.json.records[0].title, 'Rega feita');
+  });
+
+  test('a semana dia a dia: todas as plantas ou só a da ficha, com a previsão do tempo', async () => {
+    const today = todayISO();
+    const forecast = Array.from({ length: 7 }, (_, i) => ({ date: addDays(today, i), tMax: i === 1 ? 34 : 26, tMin: 18, rainMm: 0, rainProb: 0, code: 0 }));
+    const withWeather = setup(new FixedWeather(forecast));
+    const id = await signup(withWeather, '(11) 98765-4321');
+    const [costela, lirio] = all<{ id: number }>(withWeather.db, 'SELECT id FROM plants WHERE customer_id = ? ORDER BY id', id);
+    run(withWeather.db, `UPDATE plants SET light = 'sol_direto' WHERE id = ?`, lirio!.id);
+    run(withWeather.db, `INSERT INTO reminders (plant_id, type, next_date, frequency_days, created_at) VALUES (?, 'rega', ?, 3, ?)`, costela!.id, today, new Date().toISOString());
+    const cookie = await login(withWeather, '11987654321');
+
+    // Antes de pagar (teste grátis): só os 3 primeiros dias.
+    const trial = await req(withWeather, 'GET', '/api/me/semana', undefined, cookie);
+    assert.equal(trial.json.days.length, 3);
+    assert.equal(trial.json.trial, true);
+
+    run(withWeather.db, `UPDATE customers SET status = 'ativo' WHERE id = ?`, id);
+    const all7 = await req(withWeather, 'GET', '/api/me/semana', undefined, cookie);
+    assert.equal(all7.json.trial, false);
+    assert.equal(all7.status, 200);
+    assert.equal(all7.json.days.length, 7);
+    assert.equal(all7.json.hasWeather, true);
+    assert.equal(all7.json.days[0].tasks[0].plant, 'Costela');
+    assert.equal(all7.json.days[0].tasks[0].label, 'regar');
+    assert.ok(all7.json.days[1].tasks.some((t: any) => t.plant === 'Lírio' && t.care === 'sol'), '34° tira do sol a planta de sol direto');
+
+    const one = await req(withWeather, 'GET', `/api/me/semana?planta=${costela!.id}`, undefined, cookie);
+    assert.deepEqual(one.json.plants.map((p: any) => p.nickname), ['Costela']);
+    assert.ok(one.json.days.every((d: any) => d.tasks.every((t: any) => t.plant === 'Costela')));
+
+    await signup(withWeather, '(21) 99876-5432', 'Bruno');
+    const cookieB = await login(withWeather, '21998765432');
+    assert.equal((await req(withWeather, 'GET', `/api/me/semana?planta=${costela!.id}`, undefined, cookieB)).status, 404, 'planta de outro cliente');
+    assert.equal((await req(withWeather, 'GET', '/api/me/semana')).status, 401);
   });
 
   test('cadastrar planta: entra em análise, gera registro e respeita o limite do plano', async () => {

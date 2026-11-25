@@ -7,6 +7,7 @@ import { all, get, run, transaction, type DB } from '../db.ts';
 import { addDays, nowISO, todayISO } from '../lib/dates.ts';
 import { HttpError, notFound, parseId, parseJson } from '../lib/errors.ts';
 import { PLANT_COLS, REMINDER_COLS, plain } from '../lib/mappers.ts';
+import { loadWeekPlan } from '../lib/weekPlan.ts';
 import { MAX_MEDIA_BYTES, deleteMediaFile, mimeOf, resolveMedia, saveMedia, sniffImage } from '../lib/media.ts';
 import { whatsapp as whatsappField } from '../lib/schemas.ts';
 import { PLAN_TABLE } from '../plans.ts';
@@ -243,6 +244,7 @@ export function meRoutes({ db, config, services }: Deps, limiter: MiddlewareHand
   app.use('/plants', auth);
   app.use('/plants/*', auth);
   app.use('/reminders/*', auth);
+  app.use('/semana', auth);
   app.use('/photos/*', auth);
 
   const ownedPlant = (customerId: number, plantId: number) => {
@@ -419,6 +421,24 @@ export function meRoutes({ db, config, services }: Deps, limiter: MiddlewareHand
   });
 
   /** O cliente marca um cuidado como feito (rega, adubação, revisão). */
+  /**
+   * A semana dia a dia (hoje e os próximos 6 dias) com a previsão do tempo da cidade:
+   * a mesma do WhatsApp. `?planta=ID` restringe a uma planta (a da ficha).
+   */
+  app.get('/semana', async (c) => {
+    const customerId = c.get('customer').id;
+    const raw = c.req.query('planta');
+    let plantIds: number[] | undefined;
+    if (raw) {
+      const id = Number(raw);
+      if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'planta_invalida', 'Planta inválida.');
+      ownedPlant(customerId, id);
+      plantIds = [id];
+    }
+    const plan = await loadWeekPlan(db, services.weather, customerId, todayISO(), { plantIds });
+    return c.json(plan);
+  });
+
   app.post('/reminders/:id/done', (c) => {
     const customerId = c.get('customer').id;
     const id = parseId(c);

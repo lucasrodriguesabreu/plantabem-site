@@ -1,0 +1,193 @@
+/* A semana dia a dia na área do cliente: a folhinha da marca com dados reais. */
+.sem__topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+.sem__topo p { margin: 4px 0 0; }
+
+.sem__filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sem__filtros button {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tinta);
+  background: none;
+  border: 1.5px solid var(--linha-forte);
+  border-radius: 999px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+.sem__filtros button[aria-pressed='true'] {
+  background: var(--tinta);
+  border-color: var(--tinta);
+  color: var(--papel);
+}
+.sem__filtros button:focus-visible { outline: 2px solid var(--chuva); outline-offset: 2px; }
+
+.sem__dias {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--dias, 7), minmax(0, 1fr));
+  border-top: 1px solid var(--linha);
+}
+.sem__teste {
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--papel-2);
+  border-left: 3px solid var(--parede);
+  font-size: 15px;
+}
+.sem__dias > li { display: grid; min-width: 0; }
+.sem__dias > li + li .sem__dia { border-left: 1px solid var(--linha); }
+
+.sem__dia {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  display: grid;
+  grid-template-rows: auto auto auto 1fr;
+  align-content: start;
+  gap: 6px;
+  padding: 14px 10px 16px;
+  min-width: 0;
+  position: relative;
+  transition: background-color 120ms var(--ease);
+}
+.sem__dia--chuva, .sem__dia--frio { background: #eaf0f8; }
+.sem__dia:hover, .sem__dia[aria-pressed='true'] { background: var(--papel-2); }
+.sem__dia:focus-visible { outline: 2px solid var(--chuva); outline-offset: -2px; }
+.sem__dia[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 10px 0;
+  height: 3px;
+  background: var(--tinta);
+}
+
+.sem__sem {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--passado-tinta);
+}
+.sem__num {
+  font-stretch: 62%;
+  font-weight: 900;
+  font-size: clamp(30px, 2.2vw + 14px, 48px);
+  line-height: 0.86;
+  letter-spacing: -0.03em;
+}
+.sem__dia--hoje .sem__sem,
+.sem__dia--hoje .sem__num { color: var(--domingo); }
+.sem__dia--hoje::before {
+  content: '';
+  position: absolute;
+  inset: 0 10px auto;
+  height: 3px;
+  background: var(--domingo);
+}
+
+.sem__tempo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  padding-bottom: 8px;
+  border-bottom: 1px dotted var(--linha-forte);
+}
+.sem__tempo svg { color: var(--passado-tinta); flex: none; }
+.sem__tempo--chuva svg, .sem__tempo--frio svg { color: var(--chuva); }
+.sem__tempo--calor svg { color: var(--calor); }
+
+.sem__tarefas { display: grid; gap: 8px; align-content: start; }
+.sem__tarefa {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.25;
+}
+.sem__tarefa > span { display: grid; min-width: 0; }
+.sem__tarefa b { font-weight: 700; }
+.sem__tarefa small { color: var(--passado-tinta); font-size: 12px; overflow-wrap: anywhere; }
+.sem__tarefa svg { color: var(--parede); flex: none; margin-top: 1px; }
+.sem__tarefa--sol svg { color: var(--calor); }
+.sem__tarefa--frio svg, .sem__tarefa--chuva svg { color: var(--chuva); }
+.sem__tarefa--atrasada svg, .sem__dia--hoje .sem__tarefa--rega svg { color: var(--domingo); }
+.sem__nada { color: var(--passado-tinta); font-size: 14px; }
+
+.sem__detalhe {
+  border-top: 2px solid var(--tinta);
+  padding-top: 14px;
+  display: grid;
+  gap: 12px;
+  min-height: 8rem;
+}
+.sem__detalhe p { margin: 0; }
+.sem__detalhe-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.sem__detalhe-lista > li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: start;
+}
+.sem__detalhe-lista svg { color: var(--parede); margin-top: 2px; }
+.sem__detalhe-lista > li > div { display: grid; gap: 2px; }
+.sem__atrasado {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--domingo);
+}
+
+@media (max-width: 899px) {
+  .sem__dia { padding: 12px 6px 14px; }
+  .sem__tarefa small { display: none; }
+}
+
+/* Celular: um dia por linha, como a folhinha da página inicial. */
+@media (max-width: 639px) {
+  .sem__dias { grid-template-columns: 1fr; }
+  .sem__dias > li + li .sem__dia { border-left: 0; border-top: 1px solid var(--linha); }
+  .sem__dia {
+    grid-template-columns: 40px 36px 52px minmax(0, 1fr);
+    grid-template-rows: none;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 6px;
+  }
+  .sem__num { grid-column: 1; grid-row: 1; font-size: 30px; line-height: 1; }
+  .sem__sem { grid-column: 2; grid-row: 1; }
+  .sem__tempo { grid-column: 3; border-bottom: 0; padding-bottom: 0; }
+  .sem__tarefas { grid-column: 4; }
+  .sem__tarefa small { display: inline; }
+  .sem__dia--hoje::before { inset: 6px auto 6px 0; width: 3px; height: auto; }
+  .sem__dia[aria-pressed='true']::after { display: none; }
+  .sem__detalhe-lista > li { grid-template-columns: 22px minmax(0, 1fr); }
+  .sem__detalhe-lista > li > button { grid-column: 2; justify-self: start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sem__dia { transition: none; }
+}
