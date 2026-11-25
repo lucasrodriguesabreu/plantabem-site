@@ -1,24 +1,26 @@
 import { all, get, run } from '../db.ts';
 import { nowISO, todayISO } from '../lib/dates.ts';
-import { weekCare, type WeekCare } from '../lib/week.ts';
+import { loadWeekPlan, weekPlanLines, weekPlanSummary, ddmm, type WeekPlan } from '../lib/weekPlan.ts';
 import { WEEKDAYS, type Weekday } from '../types.ts';
 import { findWaContactByPhone } from './assistantTools.ts';
 import { sendAndRecord, type ConversationDeps } from './conversation.ts';
 import { toWaNumber } from './whatsapp.ts';
 
 /**
- * Aviso semanal: no dia da semana que o cliente escolheu (a partir das 9 h, horário de
- * São Paulo), manda o que fazer com cada planta. Dentro da janela de 24 h da Meta vai texto
+ * Aviso semanal: todo domingo (a partir das 9 h, horário de São Paulo), para todos os
+ * clientes ativos, a semana dia a dia de cada planta com a previsão do tempo da cidade.
+ * A coluna `customers.notice_day` não manda mais no envio (decisão de 25/11/2026: domingo
+ * para todos, por enquanto). Dentro da janela de 24 h da Meta vai texto
  * completo; fora dela, só o modelo aprovado (`WHATSAPP_NOTICE_TEMPLATE`).
  * Chamado de hora em hora pelo cron (`POST /api/internal/notices/run`).
  */
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 const START_HOUR = 9;
-const SUMMARY_MAX = 900;
 const TZ = 'America/Sao_Paulo';
 
-const CARE_LABEL: Record<string, string> = { rega: 'regar', adubacao: 'adubar', revisao: 'revisar folhas e pragas' };
+/** Dia do aviso, igual para todos. */
+export const NOTICE_DAY: Weekday = 'dom';
 
 export interface NoticeResult {
   sent: number;
@@ -46,34 +48,24 @@ export function saoPauloClock(now: Date): { weekday: Weekday; hour: number } {
   return { weekday: map[wd] ?? WEEKDAYS[0], hour: Number(parts.find((p) => p.type === 'hour')!.value) };
 }
 
-function dayLabel(item: WeekCare, today: string): string {
-  if (item.atrasado) return 'atrasado';
-  if (item.data === today) return 'hoje';
-  const [, m, d] = item.data.split('-');
-  return `${d}/${m}`;
-}
-
 /** Texto completo, para dentro da janela de 24 h. */
-export function noticeText(firstName: string, items: WeekCare[], today: string): string {
-  if (!items.length) {
+export function noticeText(firstName: string, plan: WeekPlan, siteUrl: string): string {
+  const tasks = plan.days.reduce((n, d) => n + d.tasks.length, 0);
+  if (!tasks) {
     return `Oi, ${firstName}! 🌿 Esta semana não há cuidado marcado nas suas plantas. Que tal mandar uma foto nova de cada uma para eu acompanhar como estão?`;
   }
-  const lines = items.map((i) => `• ${i.planta}: ${CARE_LABEL[i.cuidado] ?? i.cuidado} (${dayLabel(i, today)})`);
-  return `Oi, ${firstName}! 🌿 O que fazer com as suas plantas nesta semana:\n\n${lines.join('\n')}\n\nQuando fizer, é só me contar. E se alguma estiver diferente, manda uma foto!`;
-}
-
-/** Uma linha só (a Meta não aceita quebra de linha em parâmetro de modelo), para fora da janela. */
-export function noticeSummary(items: WeekCare[], today: string): string {
-  if (!items.length) return 'nenhum cuidado marcado esta semana; mande uma foto nova das plantas para eu acompanhar';
-  const text = items.map((i) => `${i.planta}: ${CARE_LABEL[i.cuidado] ?? i.cuidado} (${dayLabel(i, today)})`).join('; ');
-  return (text.length > SUMMARY_MAX ? `${text.slice(0, SUMMARY_MAX - 1)}…` : text).replace(/\s+/g, ' ');
+  const where = plan.hasWeather ? `, com a previsão do tempo para ${plan.city}` : '';
+  return (
+    `Oi, ${firstName}! 🌿 Sua semana de ${ddmm(plan.from)} a ${ddmm(plan.to)}${where}:\n\n${weekPlanLines(plan)}\n\n` +
+    `Quando fizer, é só me contar. O porquê de cada cuidado fica na sua área: ${siteUrl}/minha-area`
+  );
 }
 
 export async function runWeeklyNotices(deps: ConversationDeps, now: Date = new Date()): Promise<NoticeResult> {
   const { db, services, config } = deps;
   const result: NoticeResult = { sent: 0, skipped: 0, failed: 0 };
   const clock = saoPauloClock(now);
-  if (clock.hour < START_HOUR) return result;
+  if (clock.weekday !== NOTICE_DAY || clock.hour < START_HOUR) return result;
   const today = todayISO(now);
 
   const due = all<DueRow>(
@@ -81,9 +73,8 @@ export async function runWeeklyNotices(deps: ConversationDeps, now: Date = new D
     `SELECT cu.id AS customerId, cu.name, cu.whatsapp, cu.lgpd_consent_at AS consentAt, cu.last_notice_at AS lastNoticeAt,
             w.id AS contactId, w.phone, w.last_inbound_at AS lastInboundAt, w.paused_notices AS paused
        FROM customers cu LEFT JOIN wa_contacts w ON w.customer_id = cu.id
-      WHERE cu.status = 'ativo' AND cu.notice_day = ?
+      WHERE cu.status = 'ativo'
       ORDER BY cu.id`,
-    clock.weekday,
   );
 
   for (const row of due) {
@@ -126,13 +117,13 @@ export async function runWeeklyNotices(deps: ConversationDeps, now: Date = new D
       );
     }
 
-    const items = weekCare(db, row.customerId, today);
+    const plan = await loadWeekPlan(db, services.weather, row.customerId, today);
     const firstName = row.name.trim().split(/\s+/)[0] || 'tudo bem';
     let ok: boolean;
     if (windowOpen) {
-      ok = (await sendAndRecord(deps, contactId, { text: noticeText(firstName, items, today) }, 'ia')).ok;
+      ok = (await sendAndRecord(deps, contactId, { text: noticeText(firstName, plan, config.siteUrl) }, 'ia')).ok;
     } else {
-      ok = await sendTemplateAndRecord(deps, contactId, config.noticeTemplate, [firstName, noticeSummary(items, today)]);
+      ok = await sendTemplateAndRecord(deps, contactId, config.noticeTemplate, [firstName, weekPlanSummary(plan)]);
     }
     if (ok) {
       run(db, 'UPDATE customers SET last_notice_at = ? WHERE id = ?', now.toISOString(), row.customerId);

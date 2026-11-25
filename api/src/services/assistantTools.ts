@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { all, get, run, transaction, type DB } from '../db.ts';
 import { addDays, nowISO, todayISO } from '../lib/dates.ts';
-import { weekCare } from '../lib/week.ts';
+import { loadWeekPlan } from '../lib/weekPlan.ts';
 import { PLAN_TABLE, CYCLES, PLANS, planPrice, smallestPlanFor, type PlanId } from '../plans.ts';
 import { ENVIRONMENT, LIGHT, TOXICITY, WEEKDAYS } from '../types.ts';
 import type { PaymentService } from './payment.ts';
+import type { WeatherService } from './weather.ts';
 
 /**
  * Ferramentas que a IA usa para ler e gravar no banco.
@@ -17,6 +18,8 @@ import type { PaymentService } from './payment.ts';
 export interface ToolContext {
   db: DB;
   payment: PaymentService;
+  /** Previsão do tempo para a ferramenta `semana` (ausente = sem clima). */
+  weather?: WeatherService;
   contactId: number;
   /** Mensagem que está sendo respondida (para vincular a foto dela). */
   inbound: {
@@ -85,6 +88,16 @@ const S = {
     rega_a_cada_dias: z.number().int().nullable().describe('De quantos em quantos dias regar (1 a 90); null = não mexer.'),
     adubacao_a_cada_dias: z.number().int().nullable().describe('De quantos em quantos dias adubar (7 a 365); null = não mexer.'),
     revisao_a_cada_dias: z.number().int().nullable().describe('De quantos em quantos dias revisar folhas e pragas (7 a 90); null = não mexer.'),
+    rega_proxima_em_dias: z
+      .number()
+      .int()
+      .nullable()
+      .describe('Em quantos dias deve ser a próxima rega (0 = hoje), pela foto e pelo que o cliente contou: terra seca ou última rega há tempo → 0. null = um ciclo inteiro a partir de hoje.'),
+    adubacao_proxima_em_dias: z
+      .number()
+      .int()
+      .nullable()
+      .describe('Em quantos dias deve ser a próxima adubação (0 = hoje). Planta estressada ou recém-replantada: espere. null = um ciclo inteiro a partir de hoje.'),
   }),
   pausar_avisos: z.strictObject({
     pausar: z.boolean().describe('true para parar o aviso semanal; false para voltar a enviar.'),
@@ -121,7 +134,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'Define ou atualiza a rotina de cuidados de uma planta (rega, adubação, revisão) em dias. É o que alimenta o aviso semanal: chame depois de cadastrar a planta e quando um diagnóstico mudar a rotina.',
   pausar_avisos: 'Pausa ou retoma o aviso semanal deste cliente, a pedido dele.',
   marcar_feito: 'Registra na ficha um cuidado que o cliente disse que fez (regou, adubou, podou...).',
-  semana: 'Lista os cuidados das plantas do cliente nos próximos 7 dias (inclui os atrasados).',
+  semana: 'A semana dia a dia (hoje e os próximos 6 dias): o tempo previsto na cidade do cliente e o que fazer com cada planta, com o porquê. Inclui os atrasados (no dia de hoje).',
   link_pagamento: 'Devolve o link de pagamento da assinatura do cliente já cadastrado.',
   encaminhar_socia:
     'Passa a conversa para uma das sócias e silencia a IA neste contato até a equipe devolver. Use em ingestão por pet ou criança, pedido de cancelamento, reclamação ou quando não souber ajudar.',
@@ -326,7 +339,7 @@ export function contactSnapshot(db: DB, contactId: number) {
           status: customer.status,
           plano: customer.plan,
           ciclo: customer.cycle,
-          dia_aviso: customer.noticeDay,
+          dia_aviso: 'domingo',
           limite_de_plantas: plan!.maxPlants,
           plantas_cadastradas: plants.length,
         }
@@ -384,7 +397,7 @@ const handlers: Handlers = {
             db,
             `INSERT INTO customers (name, whatsapp, email, city, plan, cycle, notice_day, status, source,
                                     lgpd_consent, lgpd_consent_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, 'vaso', 'mensal', 'seg', 'aguardando_pagamento', 'whatsapp', 1, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, 'vaso', 'mensal', 'dom', 'aguardando_pagamento', 'whatsapp', 1, ?, ?, ?)`,
             name, candidates[0], email, city, contact.consentAt, now, now,
           ).lastInsertRowid,
         );
@@ -568,15 +581,16 @@ const handlers: Handlers = {
     const { db } = ctx;
     const customer = requireCustomer(db, loadContact(db, ctx.contactId));
     const plant = ownedPlant(db, customer.id, input.planta_id);
-    const rules: { type: 'rega' | 'adubacao' | 'revisao'; days: number | null; min: number; max: number }[] = [
-      { type: 'rega', days: input.rega_a_cada_dias, min: 1, max: 90 },
-      { type: 'adubacao', days: input.adubacao_a_cada_dias, min: 7, max: 365 },
-      { type: 'revisao', days: input.revisao_a_cada_dias, min: 7, max: 90 },
+    const rules: { type: 'rega' | 'adubacao' | 'revisao'; days: number | null; first: number | null; min: number; max: number }[] = [
+      { type: 'rega', days: input.rega_a_cada_dias, first: input.rega_proxima_em_dias, min: 1, max: 90 },
+      { type: 'adubacao', days: input.adubacao_a_cada_dias, first: input.adubacao_proxima_em_dias, min: 7, max: 365 },
+      { type: 'revisao', days: input.revisao_a_cada_dias, first: null, min: 7, max: 90 },
     ];
     for (const r of rules) {
       if (r.days !== null && (r.days < r.min || r.days > r.max)) {
         throw new ToolError(`${r.type}: use entre ${r.min} e ${r.max} dias.`);
       }
+      if (r.first !== null && (r.first < 0 || r.first > 365)) throw new ToolError(`${r.type}: a próxima vez deve ser entre 0 e 365 dias.`);
     }
     const today = todayISO();
     const definidos: string[] = [];
@@ -590,12 +604,13 @@ const handlers: Handlers = {
           r.type,
         );
         if (current) {
-          run(db, 'UPDATE reminders SET frequency_days = ?, next_date = ? WHERE id = ?', r.days, addDays(current.doneAt ?? today, r.days), current.id);
+          const next = r.first !== null ? addDays(today, r.first) : addDays(current.doneAt ?? today, r.days);
+          run(db, 'UPDATE reminders SET frequency_days = ?, next_date = ? WHERE id = ?', r.days, next, current.id);
         } else {
           run(
             db,
             'INSERT INTO reminders (plant_id, type, next_date, frequency_days, created_at) VALUES (?, ?, ?, ?, ?)',
-            plant.id, r.type, addDays(today, r.days), r.days, nowISO(),
+            plant.id, r.type, addDays(today, r.first ?? r.days), r.days, nowISO(),
           );
         }
         definidos.push(`${r.type} a cada ${r.days} dias`);
@@ -646,10 +661,21 @@ const handlers: Handlers = {
     return { ok: true, lembretes_atualizados: lembretes };
   },
 
-  semana: (ctx) => {
+  semana: async (ctx) => {
     const customer = requireCustomer(ctx.db, loadContact(ctx.db, ctx.contactId));
-    const today = todayISO();
-    return { de: today, ate: addDays(today, 7), cuidados: weekCare(ctx.db, customer.id, today) };
+    const plan = await loadWeekPlan(ctx.db, ctx.weather, customer.id, todayISO());
+    return {
+      de: plan.from,
+      ate: plan.to,
+      cidade: plan.city,
+      com_previsao: plan.hasWeather,
+      dias: plan.days.map((d) => ({
+        data: d.date,
+        dia: d.weekday,
+        tempo: d.weather ? `${d.weather.kind}, máx ${d.weather.tMax}°, mín ${d.weather.tMin}°, chuva ${d.weather.rainMm} mm` : null,
+        cuidados: d.tasks.map((t) => ({ planta_id: t.plantId, planta: t.plant, fazer: t.label, como: t.note, por_que: t.why, atrasado: t.overdue })),
+      })),
+    };
   },
 
   link_pagamento: async (ctx) => {

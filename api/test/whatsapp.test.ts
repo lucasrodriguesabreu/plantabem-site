@@ -319,11 +319,25 @@ describe('conversa com a IA (Claude falso)', () => {
         planta_id: plantaId, estado: 'atencao', toxicidade: 'incerta', titulo: 'Excesso de rega', orientacao: 'Espere a terra secar.',
       });
       assert.ok(d.ok, d.content);
-      const c = await tools('definir_cuidados', { planta_id: plantaId, rega_a_cada_dias: 7, adubacao_a_cada_dias: 30, revisao_a_cada_dias: null });
+      const c = await tools('definir_cuidados', {
+        planta_id: plantaId, rega_a_cada_dias: 7, adubacao_a_cada_dias: 30, revisao_a_cada_dias: null,
+        rega_proxima_em_dias: 2, adubacao_proxima_em_dias: null,
+      });
       assert.ok(c.ok, c.content);
-      return 'Parece excesso de rega: espere a terra secar e regue a cada 7 dias.';
+      return 'Parece excesso de rega: espere a terra secar. A semana dela vem a seguir.';
     });
     await send(ctx, msg.image('MEDIA1', 'costela da sala, perto da janela, meia sombra, vaso de plástico'));
+
+    // Logo depois da resposta da IA, o sistema manda os próximos dias, sempre no mesmo formato.
+    // No teste grátis são só 3 dias; a semana completa é o que se assina.
+    const week = whatsapp.sent.at(-1) as { kind: string; text: string };
+    assert.equal(week.kind, 'text');
+    assert.match(week.text, /^\*Os próximos 3 dias da Costela da sala\* 🌿/);
+    assert.equal(week.text.match(/^\*(Domingo|Segunda|Terça|Quarta|Quinta|Sexta|Sábado)/gm)?.length, 3, 'um dia por linha');
+    assert.match(week.text, /: regar, até a água sair pelo furo do vaso/);
+    assert.match(week.text, /: nada a fazer/);
+    assert.match(week.text, /https:\/\/plantabem\.exemplo\/minha-area/);
+    assert.match(week.text, /chega todo domingo para quem assina: R\$ 19,90 por mês, sem fidelidade\. Quer assinar\?/);
 
     const plant = get<{ id: number; location: string; health: string }>(db, 'SELECT id, location, health FROM plants')!;
     assert.equal(plant.location, 'sala, perto da janela');
@@ -349,7 +363,7 @@ describe('conversa com a IA (Claude falso)', () => {
     assert.deepEqual({ ...chosen }, { plan: 'varanda', cycle: 'anual' });
 
     // Respostas da IA gravadas e enviadas; custo registrado por chamada.
-    assert.equal(count(db, `SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'out' AND author = 'ia'`), 5);
+    assert.equal(count(db, `SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'out' AND author = 'ia'`), 6);
     assert.equal(count(db, 'SELECT COUNT(*) AS n FROM ai_runs'), 4);
     assert.equal(count(db, `SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'in' AND processed_at IS NULL`), 0);
     assert.equal(whatsapp.read.length, 5, 'mensagens marcadas como lidas');
@@ -748,7 +762,8 @@ describe('foto guiada: várias fotos, diagnóstico guardado e foto grande', () =
 describe('cuidados e avisos da semana', () => {
   let ctx: Ctx;
   beforeEach(() => (ctx = setup()));
-  // Segunda-feira, 10 h em São Paulo.
+  // Domingo, 10 h em São Paulo (o aviso sai aos domingos para todos).
+  const SUNDAY = new Date('2026-11-22T13:00:00Z');
   const MONDAY = new Date('2026-11-23T13:00:00Z');
 
   const deps = (noticeTemplate: string) =>
@@ -758,8 +773,8 @@ describe('cuidados e avisos da semana', () => {
     const { customerId, contactId } = linkedCustomer(ctx.db, PHONE);
     const plantId = addPlant(ctx.db, customerId, 'Costela');
     run(ctx.db, 'UPDATE customers SET notice_day = ? WHERE id = ?', opts.day ?? 'seg', customerId);
-    run(ctx.db, 'UPDATE wa_contacts SET last_inbound_at = ? WHERE id = ?', new Date(MONDAY.getTime() - opts.inboundAgoHours * 3600_000).toISOString(), contactId);
-    run(ctx.db, `INSERT INTO reminders (plant_id, type, next_date, frequency_days, created_at) VALUES (?, 'rega', '2026-11-23', 7, ?)`, plantId, new Date().toISOString());
+    run(ctx.db, 'UPDATE wa_contacts SET last_inbound_at = ? WHERE id = ?', new Date(SUNDAY.getTime() - opts.inboundAgoHours * 3600_000).toISOString(), contactId);
+    run(ctx.db, `INSERT INTO reminders (plant_id, type, next_date, frequency_days, created_at) VALUES (?, 'rega', '2026-11-22', 7, ?)`, plantId, new Date().toISOString());
     return { customerId, contactId, plantId };
   }
 
@@ -767,16 +782,22 @@ describe('cuidados e avisos da semana', () => {
     const { customerId, contactId } = linkedCustomer(ctx.db, PHONE);
     const plantId = addPlant(ctx.db, customerId, 'Costela');
     const tools = createToolExecutor({ db: ctx.db, payment: ctx.services.payment, contactId, inbound: null });
-    const ok = await tools('definir_cuidados', { planta_id: plantId, rega_a_cada_dias: 7, adubacao_a_cada_dias: 30, revisao_a_cada_dias: null });
+    const none = { rega_proxima_em_dias: null, adubacao_proxima_em_dias: null };
+    const ok = await tools('definir_cuidados', { planta_id: plantId, rega_a_cada_dias: 7, adubacao_a_cada_dias: 30, revisao_a_cada_dias: null, ...none });
     assert.ok(ok.ok, ok.content);
     assert.equal(count(ctx.db, 'SELECT COUNT(*) AS n FROM reminders WHERE plant_id = ?', plantId), 2);
-    await tools('definir_cuidados', { planta_id: plantId, rega_a_cada_dias: 4, adubacao_a_cada_dias: null, revisao_a_cada_dias: null });
+    await tools('definir_cuidados', { planta_id: plantId, rega_a_cada_dias: 4, adubacao_a_cada_dias: null, revisao_a_cada_dias: null, ...none });
     assert.equal(count(ctx.db, `SELECT COUNT(*) AS n FROM reminders WHERE plant_id = ? AND type = 'rega' AND frequency_days = 4`, plantId), 1);
     assert.equal(count(ctx.db, 'SELECT COUNT(*) AS n FROM reminders WHERE plant_id = ?', plantId), 2, 'atualiza em vez de duplicar');
-    const bad = await tools('definir_cuidados', { planta_id: plantId, rega_a_cada_dias: 0, adubacao_a_cada_dias: null, revisao_a_cada_dias: null });
+    const bad = await tools('definir_cuidados', { planta_id: plantId, rega_a_cada_dias: 0, adubacao_a_cada_dias: null, revisao_a_cada_dias: null, ...none });
     assert.equal(bad.ok, false);
     const week = JSON.parse((await tools('semana', {})).content);
-    assert.ok(week.cuidados.some((c: { cuidado: string }) => c.cuidado === 'rega'));
+    assert.equal(week.dias.length, 7);
+    assert.ok(week.dias.some((d: { cuidados: { fazer: string }[] }) => d.cuidados.some((c) => c.fazer === 'regar')));
+    // A próxima rega pode ser marcada para hoje (terra seca na foto).
+    await tools('definir_cuidados', { planta_id: plantId, rega_a_cada_dias: 4, adubacao_a_cada_dias: null, revisao_a_cada_dias: null, rega_proxima_em_dias: 0, adubacao_proxima_em_dias: null });
+    const today = JSON.parse((await tools('semana', {})).content).dias[0];
+    assert.ok(today.cuidados.some((c: { fazer: string }) => c.fazer === 'regar'));
   });
 
   test('pausar_avisos grava a escolha do cliente', async () => {
@@ -790,21 +811,23 @@ describe('cuidados e avisos da semana', () => {
 
   test('dentro da janela de 24 h o aviso vai como texto, uma vez por semana', async () => {
     seed({ inboundAgoHours: 2 });
-    const r1 = await runWeeklyNotices(deps(''), MONDAY);
+    const r1 = await runWeeklyNotices(deps(''), SUNDAY);
     assert.equal(r1.sent, 1);
     const sent = ctx.whatsapp.sent.at(-1) as { kind: string; text: string };
     assert.equal(sent.kind, 'text');
-    assert.match(sent.text, /Costela: regar \(hoje\)/);
-    const r2 = await runWeeklyNotices(deps(''), new Date(MONDAY.getTime() + 3600_000));
+    assert.match(sent.text, /Sua semana de 22\/11 a 28\/11/);
+    assert.match(sent.text, /^\*Domingo, 22\/11\*: regar, até a água sair pelo furo do vaso$/m);
+    assert.match(sent.text, /^\*Segunda-feira, 23\/11\*: nada a fazer$/m);
+    const r2 = await runWeeklyNotices(deps(''), new Date(SUNDAY.getTime() + 3600_000));
     assert.equal(r2.sent, 0, 'não repete no mesmo dia');
     assert.equal(r2.skipped, 1);
   });
 
   test('fora da janela usa o modelo aprovado; sem modelo, não envia', async () => {
     seed({ inboundAgoHours: 72 });
-    assert.equal((await runWeeklyNotices(deps(''), MONDAY)).sent, 0);
+    assert.equal((await runWeeklyNotices(deps(''), SUNDAY)).sent, 0);
     assert.equal(ctx.whatsapp.sent.length, 0);
-    const r = await runWeeklyNotices(deps('aviso_semanal'), MONDAY);
+    const r = await runWeeklyNotices(deps('aviso_semanal'), SUNDAY);
     assert.equal(r.sent, 1);
     const t = ctx.whatsapp.sent.at(-1) as { kind: string; name: string; params: string[] };
     assert.equal(t.kind, 'template');
@@ -817,23 +840,22 @@ describe('cuidados e avisos da semana', () => {
     const { customerId, contactId } = seed({ inboundAgoHours: 2 });
     // A Meta informou o wa_id sem o 9; a conversa ainda não está ligada ao cadastro.
     run(ctx.db, `UPDATE wa_contacts SET phone = '551187654321', customer_id = NULL WHERE id = ?`, contactId);
-    const r = await runWeeklyNotices(deps(''), MONDAY);
+    const r = await runWeeklyNotices(deps(''), SUNDAY);
     assert.equal(r.sent, 1, 'a janela de 24 h da conversa existente vale');
     assert.equal((ctx.whatsapp.sent.at(-1) as { to: string }).to, '551187654321');
     assert.equal(count(ctx.db, 'SELECT COUNT(*) AS n FROM wa_contacts'), 1, 'não cria um contato duplicado com o 9');
     assert.equal(get<{ c: number }>(ctx.db, 'SELECT customer_id AS c FROM wa_contacts WHERE id = ?', contactId)!.c, customerId);
   });
 
-  test('não envia em outro dia, antes das 9 h, com aviso pausado ou para quem não está ativo', async () => {
-    const { customerId, contactId } = seed({ inboundAgoHours: 2, day: 'ter' });
-    assert.equal((await runWeeklyNotices(deps(''), MONDAY)).sent, 0, 'dia errado');
-    run(ctx.db, `UPDATE customers SET notice_day = 'seg' WHERE id = ?`, customerId);
-    assert.equal((await runWeeklyNotices(deps(''), new Date('2026-11-23T11:00:00Z'))).sent, 0, '8 h em São Paulo');
+  test('não envia fora do domingo, antes das 9 h, com aviso pausado ou para quem não está ativo', async () => {
+    const { customerId, contactId } = seed({ inboundAgoHours: 2, day: 'seg' });
+    assert.equal((await runWeeklyNotices(deps(''), MONDAY)).sent, 0, 'segunda, mesmo com o dia antigo gravado como seg');
+    assert.equal((await runWeeklyNotices(deps(''), new Date('2026-11-22T11:00:00Z'))).sent, 0, '8 h em São Paulo');
     run(ctx.db, 'UPDATE wa_contacts SET paused_notices = 1 WHERE id = ?', contactId);
-    assert.equal((await runWeeklyNotices(deps(''), MONDAY)).sent, 0, 'pausado');
+    assert.equal((await runWeeklyNotices(deps(''), SUNDAY)).sent, 0, 'pausado');
     run(ctx.db, 'UPDATE wa_contacts SET paused_notices = 0 WHERE id = ?', contactId);
     run(ctx.db, `UPDATE customers SET status = 'cancelado' WHERE id = ?`, customerId);
-    assert.equal((await runWeeklyNotices(deps(''), MONDAY)).sent, 0, 'cancelado');
+    assert.equal((await runWeeklyNotices(deps(''), SUNDAY)).sent, 0, 'cancelado');
     assert.equal(ctx.whatsapp.sent.length, 0);
   });
 
