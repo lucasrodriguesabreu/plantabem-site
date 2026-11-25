@@ -51,8 +51,8 @@ O WhatsApp é o canal principal; o formulário do site (`/cadastro`) continua co
 
 **Fluxo da conversa:**
 1. O cliente manda "oi" (pelo botão "Teste grátis" do site ou por anúncio). A IA se apresenta como IA e pede o aceite da política de privacidade com dois botões ("Aceito" / "Agora não"). Antes do aceite, nada vai para a IA e nenhuma foto é guardada.
-2. O cliente manda a foto e recebe o **diagnóstico grátis** (um por pessoa): o que é a planta, como está e o que fazer agora. Na dúvida, "em análise".
-3. Convite para assinar: nome, cidade, plano, mensal ou anual e dia do aviso, tudo pela conversa; em seguida, o link de pagamento.
+2. Logo depois do aceite, a IA pede só a foto. Com ela, o cliente recebe o **diagnóstico grátis** na hora (um por pessoa): o que é a planta, como está e o que fazer hoje. Na dúvida, "em análise".
+3. A IA pede só a cidade (o nome vem do perfil do WhatsApp; e-mail só depois do pagamento). O sistema manda os cuidados dos **próximos 3 dias** com a previsão do tempo e, na mesma mensagem, a oferta (Vaso mensal, R$ 19,90) com o link de pagamento. Cerca de 20 h depois, ainda na janela de 24 h, vai um lembrete único com o link. O painel mostra o funil etapa por etapa.
 4. Cada planta é cadastrada a partir da foto e ganha uma ficha (espécie, lugar, luz, vaso, fotos, histórico).
 5. Depois, perguntas e pedidos de ajuda consultam a ficha; o que o cliente faz (regou, adubou) entra no histórico.
 

@@ -191,6 +191,8 @@ export interface WeekReminder extends Reminder {
   customerName: string;
 }
 export interface Metrics {
+  /** Funil do teste grátis no WhatsApp, da primeira conversa ao pagamento. */
+  funnel: { etapa: string; n: number }[];
   goals: { payingCustomers: number; secondMonthRenewalRate: number };
   customers: { activePaying: number; awaitingPayment: number; cancelled: number };
   newThisWeek: { signups: number; activations: number };

@@ -535,6 +535,9 @@ describe('painel da equipe', () => {
     assert.match(json.topQuestions[0].question, /toxicidade/i);
     assert.deepEqual(json.goals, { payingCustomers: 30, secondMonthRenewalRate: 0.6, aiCostMaxShareOfPlan: 0.2 });
     assert.equal(json.aiCostThisMonth.requests, 0);
+    assert.equal(json.funnel.length, 7, 'funil da conversa até o pagamento');
+    assert.equal(json.funnel[0].etapa, 'Conversas');
+    assert.equal(json.funnel.at(-1).etapa, 'Pagaram');
   });
 
   test('exclusão LGPD apaga todos os dados do cliente', async () => {
