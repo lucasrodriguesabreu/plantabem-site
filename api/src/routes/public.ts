@@ -20,6 +20,7 @@ export function publicRoutes({ db, config, services }: Deps, signupLimiter: Midd
     c.json({
       paymentLink: config.paymentLink,
       whatsappNumber: config.whatsappNumber,
+      signupForm: config.signupForm,
       googleClientId: services.google.configured ? config.googleClientId : '',
     }),
   );

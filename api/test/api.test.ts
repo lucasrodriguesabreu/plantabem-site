@@ -100,14 +100,14 @@ describe('rotas públicas', () => {
 
   test('GET /api/config devolve link de pagamento e WhatsApp', async () => {
     const { json } = await req(app, 'GET', '/api/config');
-    assert.deepEqual(json, { paymentLink: 'https://pagamento.exemplo/teste', whatsappNumber: '11999990000', googleClientId: '' });
+    assert.deepEqual(json, { paymentLink: 'https://pagamento.exemplo/teste', whatsappNumber: '11999990000', signupForm: false, googleClientId: '' });
   });
 
   test('GET /api/config devolve vazios sem variáveis de ambiente', async () => {
     const config = { ...loadConfig({}), dbPath: ':memory:' };
     const bare = createApp({ db: openDb(':memory:'), config, services: silentServices });
     const { json } = await req(bare, 'GET', '/api/config');
-    assert.deepEqual(json, { paymentLink: '', whatsappNumber: '', googleClientId: '' });
+    assert.deepEqual(json, { paymentLink: '', whatsappNumber: '', signupForm: false, googleClientId: '' });
   });
 
   test('signup válido grava cliente, pets e plantas', async () => {

@@ -22,7 +22,7 @@ export interface MainAction {
 
 let cache: Config | null = null;
 
-function useConfig() {
+export function useConfig() {
   const [config, setConfig] = useState<Config | null>(cache);
   useEffect(() => {
     if (cache) return;

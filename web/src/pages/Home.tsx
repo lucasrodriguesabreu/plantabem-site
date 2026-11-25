@@ -407,7 +407,7 @@ function Planos() {
           <div className="ciclo" role="radiogroup" aria-label="Forma de pagamento">
             {(['mensal', 'anual'] as Cycle[]).map((c) => (
               <button key={c} type="button" role="radio" aria-checked={cycle === c} className="ciclo__opcao" onClick={() => setCycle(c)}>
-                {c === 'mensal' ? 'Mensal' : 'Anual, 2 meses grátis'}
+                {c === 'mensal' ? 'Mensal' : 'Anual, 3 meses grátis'}
               </button>
             ))}
           </div>

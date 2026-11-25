@@ -46,6 +46,8 @@ export type ReminderType = 'rega' | 'adubacao' | 'revisao';
 export interface Config {
   paymentLink: string;
   whatsappNumber: string;
+  /** Formulário de cadastro do site ligado (senão, com WhatsApp, /cadastro leva ao WhatsApp). */
+  signupForm?: boolean;
   /** Client id do Google; vazio = sem botão "Continuar com o Google". */
   googleClientId?: string;
 }
