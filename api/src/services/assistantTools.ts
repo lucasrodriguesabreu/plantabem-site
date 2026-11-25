@@ -53,6 +53,12 @@ const S = {
   cadastrar_cliente: z.strictObject({
     nome: z.string().describe('Nome do cliente, como ele confirmou.'),
     cidade: z.string().describe('Cidade e estado, ex.: "Campinas, SP".'),
+    email: z
+      .string()
+      .nullable()
+      .describe('E-mail, só se o cliente já informou; null no teste grátis (ele é pedido depois do pagamento, com informar_email).'),
+  }),
+  informar_email: z.strictObject({
     email: z.string().describe('E-mail que o cliente informou.'),
   }),
   escolher_plano: z.strictObject({
@@ -123,6 +129,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'Grava o aceite à política de privacidade. Só funciona se a última mensagem do cliente foi o toque no botão "Aceito".',
   cadastrar_cliente:
     'Etapa "cadastro": cria o cadastro do cliente (teste grátis, aguardando pagamento) com nome, cidade e e-mail, os três informados por ele. O telefone é o deste WhatsApp.',
+  informar_email: 'Grava ou corrige o e-mail do cliente (pedido depois do pagamento, uma vez só).',
   escolher_plano:
     'Etapa "plano": grava o plano e o ciclo que o cliente escolheu (só antes de pagar). Depois chame link_pagamento.',
   cadastrar_planta:
@@ -297,13 +304,18 @@ function addRecord(
 
 /**
  * Em que ponto do caminho o contato está, calculado do banco (a IA segue isto,
- * não a própria memória): aceite → cadastro → planta → diagnostico → plano → cliente.
+ * não a própria memória): aceite → foto → diagnostico (grátis) → cadastro (só a cidade) → plano → cliente.
+ * Quem veio do site já tem cadastro: aceite → planta → diagnostico → plano.
  */
-export type NextStep = 'aceite' | 'cadastro' | 'planta' | 'diagnostico' | 'plano' | 'cliente';
-export function nextStep(contact: ContactRow, customer: CustomerRow | null, plants: number): NextStep {
+export type NextStep = 'aceite' | 'foto' | 'cadastro' | 'planta' | 'diagnostico' | 'plano' | 'cliente';
+export function nextStep(contact: ContactRow, customer: CustomerRow | null, plants: number, hasPhoto = false): NextStep {
   if (!contact.consentAt) return 'aceite';
   if (customer?.status === 'ativo') return 'cliente';
-  if (!customer || customer.status === 'cancelado') return 'cadastro';
+  if (!customer || customer.status === 'cancelado') {
+    // Foto primeiro: o anúncio promete "mande uma foto"; o cadastro vem depois do diagnóstico.
+    if (!contact.freeDiagnosisAt) return hasPhoto ? 'diagnostico' : 'foto';
+    return 'cadastro';
+  }
   if (plants === 0) return 'planta';
   if (!contact.freeDiagnosisAt) return 'diagnostico';
   return 'plano';
@@ -323,19 +335,24 @@ export function contactSnapshot(db: DB, contactId: number) {
       ).map((p) => ({ ...p }))
     : [];
   const plan = customer ? PLAN_TABLE[customer.plan] : null;
+  const hasPhoto = Boolean(
+    get<{ id: number }>(db, `SELECT id FROM wa_messages WHERE contact_id = ? AND direction = 'in' AND type = 'image' LIMIT 1`, contactId),
+  );
   return {
-    proxima_etapa: nextStep(contact, customer, plants.length),
+    proxima_etapa: nextStep(contact, customer, plants.length, hasPhoto),
     contato: {
       nome_no_whatsapp: contact.profileName,
       etapa: contact.stage,
       consentimento_lgpd: Boolean(contact.consentAt),
       diagnostico_gratis_usado: Boolean(contact.freeDiagnosisAt),
+      ja_mandou_foto: hasPhoto,
       com_uma_socia: contact.needsHuman === 1,
     },
     cliente: customer
       ? {
           nome: customer.name,
           cidade: customer.city,
+          email_informado: Boolean(customer.email),
           status: customer.status,
           plano: customer.plan,
           ciclo: customer.cycle,
@@ -378,8 +395,8 @@ const handlers: Handlers = {
     }
     const name = need(clip(input.nome, 120), 'Nome');
     const city = need(clip(input.cidade, 120), 'Cidade');
-    const email = need(clip(input.email, 200)?.toLowerCase() ?? null, 'E-mail');
-    if (!z.email().safeParse(email).success) throw new ToolError('E-mail inválido: peça para o cliente conferir.');
+    const email = clip(input.email, 200)?.toLowerCase() ?? null;
+    if (email !== null && !z.email().safeParse(email).success) throw new ToolError('E-mail inválido: peça para o cliente conferir.');
     const candidates = localPhoneCandidates(contact.phone);
     const now = nowISO();
     const customerId = transaction(db, () => {
@@ -406,6 +423,15 @@ const handlers: Handlers = {
       return id;
     });
     return { ok: true, cliente_id_interno: customerId, status: 'teste_gratis', proxima_etapa: 'planta' };
+  },
+
+  informar_email: (ctx, input) => {
+    const { db } = ctx;
+    const customer = requireCustomer(db, loadContact(db, ctx.contactId));
+    const email = need(clip(input.email, 200)?.toLowerCase() ?? null, 'E-mail');
+    if (!z.email().safeParse(email).success) throw new ToolError('E-mail inválido: peça para o cliente conferir.');
+    run(db, 'UPDATE customers SET email = ?, updated_at = ? WHERE id = ?', email, nowISO(), customer.id);
+    return { ok: true };
   },
 
   escolher_plano: (ctx, input) => {
@@ -527,10 +553,8 @@ const handlers: Handlers = {
       );
     }
     if (!subscribed) {
-      // Teste grátis: a planta entra na ficha antes, e o diagnóstico usa a foto desta mensagem.
-      if (input.planta_id === null) {
-        throw new ToolError('No teste grátis, primeiro faça o cadastro (cadastrar_cliente) e cadastre a planta (cadastrar_planta); depois diagnostique com o planta_id.');
-      }
+      // Teste grátis: foto primeiro. O diagnóstico pode vir antes do cadastro (planta_id null);
+      // a planta e as fotos entram na ficha depois, com cadastrar_planta(usar_diagnostico_gratis).
       if (!ctx.inbound?.mediaPaths?.length && !ctx.inbound?.mediaPath) {
         throw new ToolError('Sem foto nesta mensagem: peça a foto da planta inteira com o vaso antes de diagnosticar.');
       }

@@ -253,7 +253,7 @@ describe('conversa com a IA (Claude falso)', () => {
   let ctx: Ctx;
   beforeEach(() => (ctx = setup()));
 
-  test('o fluxo: aceite → cadastro → planta com foto → diagnóstico grátis → plano e link', async () => {
+  test('o fluxo: aceite → foto → diagnóstico grátis → cidade → próximos 3 dias e oferta → plano e link', async () => {
     const { assistant, whatsapp, db } = ctx;
     ctx.whatsapp.media.set('MEDIA1', { bytes: JPEG, mimeType: 'image/jpeg' });
 
@@ -267,42 +267,37 @@ describe('conversa com a IA (Claude falso)', () => {
     assert.ok(prompt.kind === 'buttons' && prompt.text.includes('https://plantabem.exemplo/privacidade'));
     assert.match(prompt.kind === 'buttons' ? prompt.text : '', /inteligência artificial/);
 
-    // 2. Toca em "Aceito": consentimento gravado e a IA abre o cadastro.
+    // 2. Toca em "Aceito": consentimento gravado e a IA pede a foto (nada de perguntas antes).
     assistant.steps.push(async (turn) => {
       assert.match(turn.context, /"consentimento_lgpd": true/);
-      assert.match(turn.context, /"proxima_etapa": "cadastro"/);
-      return 'Obrigada! Sou uma IA. Para começar o teste grátis, posso te chamar de Maria?';
+      assert.match(turn.context, /"proxima_etapa": "foto"/);
+      return 'Obrigada! Sou uma IA. Me manda uma foto da planta inteira, com o vaso?';
     });
     await send(ctx, msg.button('lgpd_aceito', 'Aceito'));
     assert.ok(contactOf(db)!.consentAt);
 
-    // 3. Cadastro com nome, cidade e e-mail (o telefone é o do WhatsApp).
+    // 3. A foto chega: diagnóstico grátis na hora, ainda sem cadastro, e a IA pede só a cidade.
     assistant.steps.push(async (turn, tools) => {
-      assert.match(turn.context, /"proxima_etapa": "cadastro"/);
-      const r = await tools('cadastrar_cliente', { nome: 'Maria Souza', cidade: 'Campinas, SP', email: 'Maria@Exemplo.com' });
-      assert.ok(r.ok, r.content);
-      return 'Cadastro feito! Qual planta você quer acompanhar?';
-    });
-    await send(ctx, msg.text('Sou Maria Souza, de Campinas, maria@exemplo.com'));
-    const customer = get<{ id: number; source: string; status: string; whatsapp: string; plan: string; email: string; consent: string }>(
-      db,
-      'SELECT id, source, status, whatsapp, plan, email, lgpd_consent_at AS consent FROM customers',
-    )!;
-    assert.equal(customer.source, 'whatsapp');
-    assert.equal(customer.status, 'aguardando_pagamento');
-    assert.equal(customer.whatsapp, '11987654321');
-    assert.equal(customer.plan, 'vaso');
-    assert.equal(customer.email, 'maria@exemplo.com');
-    assert.equal(customer.consent, contactOf(db)!.consentAt);
-    assert.equal(contactOf(db)!.customerId, customer.id);
-    assert.equal(contactOf(db)!.stage, 'teste');
-
-    // 4. Dados da planta + foto: cadastra a planta, diagnostica e define a rotina na mesma rodada.
-    assistant.steps.push(async (turn, tools) => {
-      assert.match(turn.context, /"proxima_etapa": "planta"/);
+      assert.match(turn.context, /"proxima_etapa": "diagnostico"/);
       assert.equal(turn.message.images.length, 1, 'a foto chega em base64');
       assert.equal(turn.message.images[0]!.mediaType, 'image/jpeg');
       assert.equal(Buffer.from(turn.message.images[0]!.base64, 'base64').length, JPEG.length);
+      const d = await tools('registrar_diagnostico', {
+        planta_id: null, estado: 'atencao', toxicidade: 'incerta', titulo: 'Excesso de rega', orientacao: 'Espere a terra secar.',
+      });
+      assert.ok(d.ok, d.content);
+      return 'É uma costela-de-adão com excesso de rega: espere a terra secar. Em que cidade você mora? Assim monto os próximos dias com a previsão do tempo.';
+    });
+    await send(ctx, msg.image('MEDIA1', 'minha costela, fica na sala perto da janela'));
+    assert.ok(contactOf(db)!.freeDiagnosisAt);
+    assert.equal(count(db, 'SELECT COUNT(*) AS n FROM customers'), 0, 'sem cadastro até aqui');
+
+    // 4. Só a cidade: cadastro (nome do perfil, sem e-mail), planta com o diagnóstico grátis e a rotina.
+    assistant.steps.push(async (turn, tools) => {
+      assert.match(turn.context, /"proxima_etapa": "cadastro"/);
+      assert.match(turn.context, /"nome_no_whatsapp": "Maria"/);
+      const c = await tools('cadastrar_cliente', { nome: 'Maria', cidade: 'Campinas, SP', email: null });
+      assert.ok(c.ok, c.content);
       const p = await tools('cadastrar_planta', {
         apelido: 'Costela da sala',
         especie: 'Costela-de-adão (Monstera deliciosa)',
@@ -310,23 +305,30 @@ describe('conversa com a IA (Claude falso)', () => {
         ambiente: 'dentro',
         vaso: 'plástico com furo',
         lugar: 'sala, perto da janela',
-        usar_foto_atual: true,
-        usar_diagnostico_gratis: false,
+        usar_foto_atual: false,
+        usar_diagnostico_gratis: true,
       });
       assert.ok(p.ok, p.content);
       const plantaId = JSON.parse(p.content).planta_id as number;
-      const d = await tools('registrar_diagnostico', {
-        planta_id: plantaId, estado: 'atencao', toxicidade: 'incerta', titulo: 'Excesso de rega', orientacao: 'Espere a terra secar.',
-      });
-      assert.ok(d.ok, d.content);
-      const c = await tools('definir_cuidados', {
+      const r = await tools('definir_cuidados', {
         planta_id: plantaId, rega_a_cada_dias: 7, adubacao_a_cada_dias: 30, revisao_a_cada_dias: null,
         rega_proxima_em_dias: 2, adubacao_proxima_em_dias: null,
       });
-      assert.ok(c.ok, c.content);
-      return 'Parece excesso de rega: espere a terra secar. A semana dela vem a seguir.';
+      assert.ok(r.ok, r.content);
+      return 'Pronto! Os cuidados dos próximos dias vêm a seguir.';
     });
-    await send(ctx, msg.image('MEDIA1', 'costela da sala, perto da janela, meia sombra, vaso de plástico'));
+    await send(ctx, msg.text('Campinas, SP'));
+    const customer = get<{ id: number; source: string; status: string; whatsapp: string; plan: string; email: string | null; consent: string }>(
+      db,
+      'SELECT id, source, status, whatsapp, plan, email, lgpd_consent_at AS consent FROM customers',
+    )!;
+    assert.equal(customer.source, 'whatsapp');
+    assert.equal(customer.status, 'aguardando_pagamento');
+    assert.equal(customer.whatsapp, '11987654321');
+    assert.equal(customer.plan, 'vaso');
+    assert.equal(customer.email, null, 'o e-mail fica para depois do pagamento');
+    assert.equal(customer.consent, contactOf(db)!.consentAt);
+    assert.equal(contactOf(db)!.customerId, customer.id);
 
     // Logo depois da resposta da IA, o sistema manda os próximos dias, sempre no mesmo formato.
     // No teste grátis são só 3 dias; a semana completa é o que se assina.
@@ -337,7 +339,7 @@ describe('conversa com a IA (Claude falso)', () => {
     assert.match(week.text, /: regar se a terra estiver seca \(até a água sair pelo furo do vaso\)/);
     assert.match(week.text, /: nada a fazer/);
     assert.match(week.text, /https:\/\/plantabem\.exemplo\/minha-area/);
-    assert.match(week.text, /chega todo domingo para quem assina: R\$ 19,90 por mês, sem fidelidade\. Quer assinar\?/);
+    assert.match(week.text, /chega todo domingo para quem assina: R\$ 19,90 por mês, sem fidelidade/);
 
     const plant = get<{ id: number; location: string; health: string }>(db, 'SELECT id, location, health FROM plants')!;
     assert.equal(plant.location, 'sala, perto da janela');
@@ -412,26 +414,28 @@ describe('conversa com a IA (Claude falso)', () => {
     const plant = { especie: null, luz: 'sombra', ambiente: 'dentro', vaso: 'barro', lugar: 'sala', usar_foto_atual: true, usar_diagnostico_gratis: false };
     const diag = { estado: 'bem', toxicidade: 'incerta', titulo: 'Tudo bem', orientacao: 'Siga assim.' };
 
+    // Foto primeiro: o diagnóstico grátis vem antes do cadastro, mas só com foto.
+    assert.equal(step(), 'foto');
+    assert.match(erro(await noPhoto('registrar_diagnostico', { planta_id: null, ...diag })), /foto/);
+    assert.ok((await withPhoto('registrar_diagnostico', { planta_id: null, ...diag })).ok);
     assert.equal(step(), 'cadastro');
-    // Diagnóstico antes do cadastro e da planta: recusado.
-    assert.match(erro(await withPhoto('registrar_diagnostico', { planta_id: null, ...diag })), /cadastr/);
-    // Cadastro exige o e-mail, e válido.
-    assert.equal((await noPhoto('cadastrar_cliente', { nome: 'Maria', cidade: 'Campinas, SP', email: '' })).ok, false);
+    // O grátis vale uma vez só.
+    assert.match(erro(await withPhoto('registrar_diagnostico', { planta_id: null, ...diag })), /grátis/);
+    // Cadastro sem e-mail (fica para depois do pagamento); se vier, tem de ser válido.
     assert.match(erro(await noPhoto('cadastrar_cliente', { nome: 'Maria', cidade: 'Campinas, SP', email: 'maria@' })), /E-mail inválido/);
-    assert.ok((await noPhoto('cadastrar_cliente', { nome: 'Maria', cidade: 'Campinas, SP', email: 'maria@exemplo.com' })).ok);
+    assert.ok((await noPhoto('cadastrar_cliente', { nome: 'Maria', cidade: 'Campinas, SP', email: null })).ok);
     assert.equal(step(), 'planta');
+    assert.match(erro(await noPhoto('informar_email', { email: 'x' })), /E-mail inválido/);
+    assert.ok((await noPhoto('informar_email', { email: 'Maria@Exemplo.com' })).ok);
+    assert.equal(get<{ email: string }>(ctx.db, 'SELECT email FROM customers')!.email, 'maria@exemplo.com');
 
-    const p = await withPhoto('cadastrar_planta', { apelido: 'Costela', ...plant });
+    const p = await noPhoto('cadastrar_planta', { apelido: 'Costela', ...plant, usar_foto_atual: false, usar_diagnostico_gratis: true });
     assert.ok(p.ok, p.content);
     const plantaId = JSON.parse(p.content).planta_id as number;
-    assert.equal(step(), 'diagnostico');
+    assert.equal(count(ctx.db, `SELECT COUNT(*) AS n FROM plant_records WHERE plant_id = ? AND kind = 'diagnostico'`, plantaId), 1, 'o diagnóstico grátis entra na ficha');
+    assert.equal(step(), 'plano');
     // O teste grátis cobre 1 planta.
     assert.match(erro(await withPhoto('cadastrar_planta', { apelido: 'Outra', ...plant })), /1 planta/);
-    // Diagnóstico sem foto nesta mensagem: recusado; com foto: vale uma vez só.
-    assert.match(erro(await noPhoto('registrar_diagnostico', { planta_id: plantaId, ...diag })), /foto/);
-    assert.ok((await withPhoto('registrar_diagnostico', { planta_id: plantaId, ...diag })).ok);
-    assert.equal(step(), 'plano');
-    assert.match(erro(await withPhoto('registrar_diagnostico', { planta_id: plantaId, ...diag })), /grátis/);
 
     assert.ok((await noPhoto('escolher_plano', { plano: 'jardim', ciclo: 'mensal' })).ok);
     run(ctx.db, `UPDATE customers SET status = 'ativo'`);
