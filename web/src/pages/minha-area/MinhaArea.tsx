@@ -20,6 +20,7 @@ import {
   type Toxicity,
 } from '../../lib/api';
 import './minha-area.css';
+import { SemanaDiaADia } from './SemanaDiaADia';
 
 // ---------- tipos da API /api/me ----------
 interface Me {
@@ -107,17 +108,6 @@ function maskWhatsapp(v: string) {
   if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
   if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
   return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
-}
-
-function whenLabel(r: MyReminder) {
-  if (r.overdue) return `Atrasado desde ${formatDate(r.nextDate)}`;
-  const today = new Date();
-  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  if (r.nextDate === iso(today)) return 'Hoje';
-  const tomorrow = new Date(today);
-  tomorrow.setDate(today.getDate() + 1);
-  if (r.nextDate === iso(tomorrow)) return 'Amanhã';
-  return formatDate(r.nextDate);
 }
 
 // =====================================================================
@@ -452,7 +442,7 @@ function GoogleLogin({ onDone, onError }: { onDone: () => Promise<void>; onError
 // =====================================================================
 // Painel: resumo, plantas, cuidados da semana e últimos registros
 function Painel({ data, onOpen, onNew, onChanged }: { data: Dashboard; onOpen: (id: number) => void; onNew: () => void; onChanged: () => Promise<void> }) {
-  const { user, summary, plants, pets, reminders, recent } = data;
+  const { user, summary, plants, pets, recent } = data;
   const first = user.name.split(' ')[0];
   const full = summary.plants >= summary.maxPlants;
 
@@ -480,7 +470,7 @@ function Painel({ data, onOpen, onNew, onChanged }: { data: Dashboard; onOpen: (
           </span>
         </div>
         <div className="ma__numero">
-          <span className="ma__numero-rot">Cuidados nesta semana</span>
+          <span className="ma__numero-rot">{user.status === 'ativo' ? 'Cuidados nesta semana' : 'Cuidados nos próximos 3 dias'}</span>
           <span className="ma__numero-val num">{summary.thisWeek}</span>
           {summary.overdue > 0 && <span className="ma__numero-nota ma__numero-nota--alerta">{summary.overdue} atrasado{summary.overdue > 1 ? 's' : ''}</span>}
         </div>
@@ -501,6 +491,8 @@ function Painel({ data, onOpen, onNew, onChanged }: { data: Dashboard; onOpen: (
           {pets.map((p) => p.name).join(' e ')}. Deixe fora do alcance. Se algum pet comer, procure um veterinário.
         </p>
       )}
+
+      <SemanaDiaADia title={plants.length > 1 ? 'A semana das suas plantas' : `A semana da ${plants[0]?.nickname ?? 'sua planta'}`} onChanged={onChanged} />
 
       <section className="ma__secao" aria-labelledby="ma-plantas">
         <div className="ma__secao-topo">
@@ -559,21 +551,6 @@ function Painel({ data, onOpen, onNew, onChanged }: { data: Dashboard; onOpen: (
       </section>
 
       <div className="ma__duas">
-        <section className="ma__secao" aria-labelledby="ma-semana">
-          <h2 className="t3" id="ma-semana">
-            Cuidados desta semana
-          </h2>
-          {reminders.length === 0 ? (
-            <p className="apoio ma__vazio">Nenhum cuidado marcado para os próximos 7 dias.</p>
-          ) : (
-            <ul className="ma__lista">
-              {reminders.map((r) => (
-                <ReminderRow key={r.id} r={r} onChanged={onChanged} />
-              ))}
-            </ul>
-          )}
-        </section>
-
         <section className="ma__secao" aria-labelledby="ma-recentes">
           <h2 className="t3" id="ma-recentes">
             Últimos registros
@@ -610,48 +587,6 @@ function Painel({ data, onOpen, onNew, onChanged }: { data: Dashboard; onOpen: (
         </section>
       )}
     </>
-  );
-}
-
-function ReminderRow({ r, onChanged }: { r: MyReminder; onChanged: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const icon = r.type === 'rega' ? 'rega' : r.type === 'adubacao' ? 'adubacao' : 'olhar';
-  return (
-    <li className={`ma__cuidado${r.overdue ? ' ma__cuidado--atrasado' : ''}`}>
-      <Icon name={icon} size={22} />
-      <span className="ma__cuidado-txt">
-        <strong>
-          {REMINDER_LABEL[r.type]}
-          {r.plantNickname ? ` · ${r.plantNickname}` : ''}
-        </strong>
-        <span>{whenLabel(r)}</span>
-        {err && (
-          <span className="erro-campo" role="alert">
-            {err}
-          </span>
-        )}
-      </span>
-      <button
-        type="button"
-        className="btn pequeno secundario"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          setErr('');
-          try {
-            await api(`/me/reminders/${r.id}/done`, { method: 'POST' });
-            await onChanged();
-          } catch (e) {
-            setErr((e as ApiError).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {busy ? 'Salvando…' : 'Feito'}
-      </button>
-    </li>
   );
 }
 
@@ -769,10 +704,12 @@ function PlantaDetalhe({ id, onBack, onChanged }: { id: number; onBack: () => vo
         </section>
       )}
 
+      <SemanaDiaADia plantId={id} title={`A semana da ${plant.nickname}`} onChanged={() => Promise.all([load(), onChanged()]).then(() => undefined)} />
+
       {reminders.length > 0 && (
         <section className="ma__secao" aria-labelledby="ma-cuidados">
           <h2 className="t3" id="ma-cuidados">
-            Cuidados
+            Rotina
           </h2>
           <ul className="ma__lista">
             {reminders.map((r) => (

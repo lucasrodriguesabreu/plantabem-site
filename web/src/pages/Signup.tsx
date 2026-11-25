@@ -5,6 +5,8 @@ import { api, ApiError, type Environment, type Light, type PetSpecies } from '..
 import { PLANS, perMonth, planById, reais, type Cycle, type PlanId, type Weekday } from '../lib/plans';
 import { GoogleSignup } from '../components/GoogleSignup';
 import { WhatsAppAlternativa } from '../components/WhatsAppAlternativa';
+import { ActionLink } from '../components/ActionLink';
+import { useConfig, useMainAction, type MainAction } from '../lib/useAction';
 import './signup.css';
 
 interface PetDraft {
@@ -122,7 +124,38 @@ function Field({
   );
 }
 
+/**
+ * Durante o teste, o cadastro começa pelo WhatsApp (foto → diagnóstico grátis → cidade):
+ * com o número configurado e o formulário desligado (`SIGNUP_FORM`), /cadastro só leva até lá.
+ */
 export function Signup() {
+  const config = useConfig();
+  const action = useMainAction('hero');
+  if (action.whatsapp && !config?.signupForm) return <SignupPeloWhatsApp action={action} />;
+  return <SignupForm />;
+}
+
+function SignupPeloWhatsApp({ action }: { action: MainAction }) {
+  return (
+    <div className="pagina">
+      <div className="wrap pagina-in">
+        <h1 className="t1">O teste grátis começa pelo WhatsApp.</h1>
+        <p className="medida grande">
+          Mande uma foto da sua planta: a IA diz o que ela tem e o que fazer hoje. Depois é só dizer a sua cidade, e você recebe os
+          cuidados dos próximos 3 dias com a previsão do tempo. Sem cartão.
+        </p>
+        <div className="btn-row">
+          <ActionLink action={action} className="btn btn--primary" />
+        </div>
+        <p className="apoio">
+          Já é cliente? <Link to="/minha-area">Entre na sua área</Link>.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function SignupForm() {
   const [params] = useSearchParams();
   const [draft, setDraft] = useState<Draft>(() => loadDraft(params));
   const [step, setStep] = useState(0);
@@ -287,7 +320,7 @@ export function Signup() {
                 {(['mensal', 'anual'] as Cycle[]).map((c) => (
                   <label key={c} className="opcao">
                     <input type="radio" name="ciclo" checked={draft.cycle === c} onChange={() => set('cycle', c)} />
-                    <span>{c === 'mensal' ? 'Mensal, sem fidelidade' : 'Anual: 2 meses grátis, em até 12x ou Pix'}</span>
+                    <span>{c === 'mensal' ? 'Mensal, sem fidelidade' : 'Anual: 3 meses grátis, em até 12x ou Pix'}</span>
                   </label>
                 ))}
               </div>

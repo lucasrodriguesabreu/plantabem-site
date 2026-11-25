@@ -219,6 +219,29 @@ function Overview() {
         </section>
       )}
 
+      {m && m.funnel.length > 0 && (
+        <section className="funil" aria-labelledby="funil-titulo">
+          <h2 id="funil-titulo" className="t3">
+            Funil do teste grátis (WhatsApp)
+          </h2>
+          <ol className="funil__etapas">
+            {m.funnel.map((f, i) => {
+              const top = m.funnel[0]!.n;
+              const prev = i > 0 ? m.funnel[i - 1]!.n : null;
+              return (
+                <li key={f.etapa}>
+                  <span className="funil__barra" style={{ width: `${top ? Math.max(2, (f.n / top) * 100) : 0}%` }} aria-hidden="true" />
+                  <span className="funil__rot">{f.etapa}</span>
+                  <span className="funil__n num">{f.n}</span>
+                  <span className="funil__taxa num">{prev ? `${Math.round((f.n / prev) * 100)}% da etapa anterior` : ''}</span>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="vazio">A etapa com a maior queda é a primeira a mexer.</p>
+        </section>
+      )}
+
       <div className="painel-colunas">
         <section aria-labelledby="sem-titulo">
           <h2 id="sem-titulo" className="t3">

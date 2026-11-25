@@ -31,7 +31,7 @@ Oferta de teste (texto base): "Sua planta está sofrendo e você não sabe por q
 ## Product facts
 
 - **Como funciona:** 1. Foto (a IA identifica e diz como a planta está). 2. Cadastro (cidade, luz, vaso, dentro/fora, pets opcionais; cada planta ganha uma ficha). 3. Painel (todas as plantas, estado, próximos cuidados, histórico). 4. A semana (aviso semanal com os cuidados dos próximos 7 dias, ajustado à previsão do tempo).
-- **Recursos (iguais em todos os planos):** a semana das suas plantas (no dia que o cliente escolher; rega, adubação, poda, mudar de lugar; muda com chuva, calor e frio); painel; ficha da planta (espécie, local, luz, vaso, fotos ao longo do tempo, tudo o que a IA recomendou); diagnóstico por foto; auxílios passo a passo (replantio, adubação, poda, pragas); modo pet (segura, tóxica ou em análise).
+- **Recursos (iguais em todos os planos):** a semana das suas plantas (todo domingo, dia a dia; rega, adubação, tirar do sol, proteger do frio; muda com chuva, calor e frio pela previsão da cidade); painel; ficha da planta (espécie, local, luz, vaso, fotos ao longo do tempo, tudo o que a IA recomendou); diagnóstico por foto; auxílios passo a passo (replantio, adubação, poda, pragas); modo pet (segura, tóxica ou em análise).
 - **Planos (hipóteses a testar):**
 
   | Plano | Plantas | Mensal | Anual | Equivale a |
@@ -42,7 +42,7 @@ Oferta de teste (texto base): "Sua planta está sofrendo e você não sabe por q
   | Empresas | mais de 40 | sob consulta, só depois da validação | | |
 
 - **Regras de venda:** primeiro diagnóstico grátis, sem cartão. Só mensal e anual no teste. Anual em até 12x no cartão ou à vista no Pix; mensal em cartão recorrente ou Pix Automático. Sem fidelidade no mensal; cancelamento por uma mensagem no WhatsApp; 7 dias para desistir. Sem plano ilimitado: quem passa do limite sobe de faixa.
-- **Aviso semanal:** um por semana, com todas as plantas juntas; o cliente escolhe o dia e pode pausar com uma mensagem.
+- **Aviso semanal:** todo domingo (dia fixo para todos, decisão de 25/11/2026), com todas as plantas juntas e a orientação dia a dia dos 7 dias, ajustada à previsão do tempo; o cliente pode pausar com uma mensagem. Depois de cadastrar uma planta, o cliente recebe os cuidados dela no mesmo formato: no teste grátis, só os próximos 3 dias, com a oferta da semana completa (decisão de 25/11/2026: a semana é o produto pago); para assinantes, os 7 dias.
 - Cobrança recorrente ainda não está contratada. O canal de WhatsApp já está pronto na API (Cloud API oficial da Meta), faltando o número oficial; até lá, testa-se com o número de teste da Meta.
 
 ## Canal: WhatsApp com IA
@@ -51,8 +51,8 @@ O WhatsApp é o canal principal; o formulário do site (`/cadastro`) continua co
 
 **Fluxo da conversa:**
 1. O cliente manda "oi" (pelo botão "Teste grátis" do site ou por anúncio). A IA se apresenta como IA e pede o aceite da política de privacidade com dois botões ("Aceito" / "Agora não"). Antes do aceite, nada vai para a IA e nenhuma foto é guardada.
-2. O cliente manda a foto e recebe o **diagnóstico grátis** (um por pessoa): o que é a planta, como está e o que fazer agora. Na dúvida, "em análise".
-3. Convite para assinar: nome, cidade, plano, mensal ou anual e dia do aviso, tudo pela conversa; em seguida, o link de pagamento.
+2. Logo depois do aceite, a IA pede só a foto. Com ela, o cliente recebe o **diagnóstico grátis** na hora (um por pessoa): o que é a planta, como está e o que fazer hoje. Na dúvida, "em análise".
+3. A IA pede só a cidade (o nome vem do perfil do WhatsApp; e-mail só depois do pagamento). O sistema manda os cuidados dos **próximos 3 dias** com a previsão do tempo e, na mesma mensagem, a oferta (Vaso mensal, R$ 19,90) com o link de pagamento. Cerca de 20 h depois, ainda na janela de 24 h, vai um lembrete único com o link. O painel mostra o funil etapa por etapa.
 4. Cada planta é cadastrada a partir da foto e ganha uma ficha (espécie, lugar, luz, vaso, fotos, histórico).
 5. Depois, perguntas e pedidos de ajuda consultam a ficha; o que o cliente faz (regou, adubou) entra no histórico.
 

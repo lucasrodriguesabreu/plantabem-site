@@ -1,5 +1,6 @@
 /**
- * Demonstração local da avaliação por fotos da área do cliente.
+ * Demonstração local da área do cliente: a semana dia a dia (com a previsão do tempo real de
+ * São Paulo, pela Open-Meteo; `WEATHER=off` desliga) e a avaliação por fotos.
  *
  * Sobe a API com banco e fotos em pasta temporária, um cliente ativo com duas plantas e uma
  * IA SIMULADA: ela devolve uma avaliação pronta e NÃO olha as fotos. Serve só para ver a tela
@@ -14,10 +15,12 @@ import { serve } from '@hono/node-server';
 import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { openDb, run } from '../src/db.ts';
+import { addDays, todayISO } from '../src/lib/dates.ts';
 import { hashPassword } from '../src/lib/password.ts';
 import { NoopAssistant, type EvaluationResult, type PhotoEvaluationInput } from '../src/services/assistant.ts';
 import { DisabledGoogleAuth } from '../src/services/google.ts';
 import { NoopWhatsAppService } from '../src/services/whatsapp.ts';
+import { NoWeather, OpenMeteoWeather } from '../src/services/weather.ts';
 
 class SimulatedAssistant extends NoopAssistant {
   override async evaluate(input: PhotoEvaluationInput): Promise<EvaluationResult> {
@@ -65,13 +68,23 @@ const customerId = Number(
     now, now, now,
   ).lastInsertRowid,
 );
-for (const [nickname, location] of [['Costela', 'sala, perto da janela'], ['Samambaia', 'varanda']] as const) {
-  run(
-    db,
-    `INSERT INTO plants (customer_id, nickname, light, pot_type, environment, location, created_at, updated_at)
-     VALUES (?, ?, 'meia_sombra', 'Cerâmica esmaltada', 'dentro', ?, ?, ?)`,
-    customerId, nickname, location, now, now,
+const today = todayISO();
+const plants = [
+  { nickname: 'Costela', location: 'sala, perto da janela', light: 'meia_sombra', env: 'dentro', pot: 'plástico com furo', care: [['rega', 0, 7], ['adubacao', 5, 30]] },
+  { nickname: 'Samambaia', location: 'varanda', light: 'sol_direto', env: 'fora', pot: 'cerâmica sem furo', care: [['rega', -1, 3], ['revisao', 6, 15]] },
+] as const;
+for (const p of plants) {
+  const plantId = Number(
+    run(
+      db,
+      `INSERT INTO plants (customer_id, nickname, light, pot_type, environment, location, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      customerId, p.nickname, p.light, p.pot, p.env, p.location, now, now,
+    ).lastInsertRowid,
   );
+  for (const [type, inDays, every] of p.care) {
+    run(db, 'INSERT INTO reminders (plant_id, type, next_date, frequency_days, created_at) VALUES (?, ?, ?, ?, ?)', plantId, type, addDays(today, inDays), every, now);
+  }
 }
 run(
   db,
@@ -87,6 +100,7 @@ const app = createApp({
     payment: { createCheckout: async () => ({ url: '' }) },
     assistant: new SimulatedAssistant(),
     google: new DisabledGoogleAuth(),
+    weather: config.weather.enabled ? new OpenMeteoWeather({ apiKey: config.weather.apiKey }) : new NoWeather(),
   },
 });
 serve({ fetch: app.fetch, port: config.port }, (info) => {

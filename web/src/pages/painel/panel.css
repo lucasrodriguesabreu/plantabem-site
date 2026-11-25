@@ -522,3 +522,24 @@ fieldset.campo legend {
     grid-template-columns: 1fr;
   }
 }
+
+/* Funil do teste grátis */
+.funil { display: grid; gap: 12px; margin-block: 24px; }
+.funil__etapas { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.funil__etapas li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4rem 12rem;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--linha);
+}
+.funil__barra { position: absolute; inset: 0 auto 0 0; background: var(--sobre-parede-2); z-index: 0; }
+.funil__rot, .funil__n, .funil__taxa { position: relative; z-index: 1; }
+.funil__n { font-weight: 800; text-align: right; }
+.funil__taxa { color: var(--passado-tinta); font-size: 14px; }
+@media (max-width: 640px) {
+  .funil__etapas li { grid-template-columns: minmax(0, 1fr) 3rem; }
+  .funil__taxa { grid-column: 1 / -1; }
+}

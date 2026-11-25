@@ -92,8 +92,30 @@ export function metricsRoutes({ db, config }: Deps) {
     const aiCostBrl = aiCostUsd * config.usdBrl;
     const cheapestMonthly = PLAN_TABLE.vaso.prices.mensal / 100;
 
+    // Funil do teste grátis no WhatsApp, etapa por etapa (desde o início).
+    const n = (sql: string) => get<{ n: number }>(db, sql)!.n;
+    const funnel = [
+      { etapa: 'Conversas', n: n('SELECT COUNT(*) AS n FROM wa_contacts') },
+      { etapa: 'Aceitaram a privacidade', n: n('SELECT COUNT(*) AS n FROM wa_contacts WHERE consent_at IS NOT NULL') },
+      {
+        etapa: 'Mandaram foto',
+        n: n(`SELECT COUNT(DISTINCT contact_id) AS n FROM wa_messages WHERE direction = 'in' AND type = 'image'`),
+      },
+      { etapa: 'Receberam o diagnóstico grátis', n: n('SELECT COUNT(*) AS n FROM wa_contacts WHERE free_diagnosis_at IS NOT NULL') },
+      { etapa: 'Receberam a oferta (3 dias + link)', n: n('SELECT COUNT(*) AS n FROM wa_contacts WHERE offer_sent_at IS NOT NULL') },
+      {
+        etapa: 'Receberam o lembrete',
+        n: n(`SELECT COUNT(*) AS n FROM wa_contacts WHERE followup_sent_at IS NOT NULL AND followup_sent_at != 'pulado'`),
+      },
+      {
+        etapa: 'Pagaram',
+        n: n(`SELECT COUNT(*) AS n FROM wa_contacts w JOIN customers cu ON cu.id = w.customer_id WHERE cu.start_date IS NOT NULL`),
+      },
+    ];
+
     return c.json({
       generatedAt: new Date().toISOString(),
+      funnel,
       goals: GOALS,
       customers: {
         activePaying,

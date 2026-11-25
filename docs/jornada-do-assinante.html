@@ -1,0 +1,323 @@
+<title>Jornada do assinante Plantabem</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+<style>
+/* Layout: uma coluna de leitura, com a folhinha de exemplo ocupando a largura toda */
+:root {
+  --parede: #1a5f3e;
+  --papel: #ffffff;
+  --papel-2: #f4f3ef;
+  --tinta: #151515;
+  --tinta-2: #4b4a45;
+  --domingo: #d3261d;
+  --chuva: #2c64b0;
+  --calor: #c8641a;
+  --linha: rgba(21,21,21,.14);
+  --realce: #e9eef6;
+  --f: 'Archivo', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --parede: #6fbf95; --papel: #121412; --papel-2: #1c1f1c; --tinta: #eceae4; --tinta-2: #b4b1a8;
+  --domingo: #ff6a5f; --chuva: #7ea8e6; --calor: #e89a5c; --linha: rgba(236,234,228,.16); --realce: #1d2633; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --parede: #6fbf95; --papel: #121412; --papel-2: #1c1f1c; --tinta: #eceae4; --tinta-2: #b4b1a8;
+  --domingo: #ff6a5f; --chuva: #7ea8e6; --calor: #e89a5c; --linha: rgba(236,234,228,.16); --realce: #1d2633; color-scheme: dark }
+
+body { background: var(--papel); color: var(--tinta); font-family: var(--f); font-size: 16px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 48px 96px; display: grid; gap: 64px; }
+.texto { max-width: 66ch; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 800; font-stretch: 75%; letter-spacing: -.01em; }
+h2 { font-size: 1.6rem; font-weight: 800; font-stretch: 80%; }
+h3 { font-size: 1.1rem; font-weight: 700; }
+p { margin: 0; }
+.rot { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--parede); }
+section { display: grid; gap: 20px; }
+.apoio { color: var(--tinta-2); }
+code { font-size: .85em; background: var(--papel-2); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+
+/* papéis dos canais */
+.papeis { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 0; border-top: 3px solid var(--tinta); }
+.papel { padding: 16px 20px 0 0; display: grid; gap: 6px; align-content: start; }
+.papel + .papel { padding-left: 20px; border-left: 1px solid var(--linha); }
+.papel strong { font-size: 1.25rem; font-stretch: 80%; }
+@media (max-width: 680px) { .papeis { grid-template-columns: 1fr; } .papel + .papel { padding-left: 0; border-left: 0; border-top: 1px solid var(--linha); } }
+
+/* jornada */
+.trilhas { overflow-x: auto; }
+.trilhas table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: .95rem; }
+.trilhas th, .trilhas td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--linha); }
+.trilhas thead th { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--tinta-2); border-bottom: 2px solid var(--tinta); }
+.trilhas td:first-child { font-weight: 700; white-space: nowrap; }
+.dif { color: var(--domingo); font-weight: 600; }
+
+/* achados */
+.achados { list-style: none; padding: 0; margin: 0; display: grid; gap: 0; border-top: 1px solid var(--linha); }
+.achado { display: grid; grid-template-columns: 9rem minmax(0,1fr); gap: 8px 24px; padding: 20px 0; border-bottom: 1px solid var(--linha); }
+.achado .fase { font-size: .8rem; font-weight: 700; color: var(--tinta-2); text-transform: uppercase; letter-spacing: .06em; padding-top: 3px; }
+.achado .corpo { display: grid; gap: 8px; min-width: 0; }
+.achado .prop::before { content: "Proposta  "; font-weight: 700; color: var(--parede); }
+.peso { display: inline-block; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; padding: 1px 7px; border: 1.5px solid currentColor; border-radius: 2px; margin-left: 6px; vertical-align: 2px; }
+.peso--alto { color: var(--domingo); }
+.peso--medio { color: var(--calor); }
+@media (max-width: 600px) { .achado { grid-template-columns: 1fr; } }
+
+/* mensagens */
+.zap { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 24px; }
+.zap figure { margin: 0; display: grid; gap: 8px; align-content: start; }
+.zap figcaption { font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--tinta-2); }
+.balao { background: var(--papel-2); border-radius: 4px 14px 14px 14px; padding: 14px 16px; white-space: pre-line; font-size: .95rem; line-height: 1.5; }
+.balao--antes { opacity: .85; }
+@media (max-width: 680px) { .zap { grid-template-columns: 1fr; } }
+
+/* folhinha de exemplo */
+.folha { border-top: 1px solid var(--linha); }
+.folha__topo { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; padding: 14px 0; }
+.filtros { display: flex; flex-wrap: wrap; gap: 6px; }
+.filtros button { font: inherit; font-size: .85rem; font-weight: 600; background: none; color: var(--tinta); border: 1.5px solid var(--linha); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.filtros button[aria-pressed="true"] { border-color: var(--tinta); background: var(--tinta); color: var(--papel); }
+.dias { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); border-top: 1px solid var(--linha); }
+.dias-rolagem { overflow-x: auto; }
+.dias-rolagem .dias { min-width: 640px; }
+.dia { font: inherit; color: inherit; text-align: left; background: none; border: 0; border-left: 1px solid var(--linha); padding: 12px 10px 16px; display: grid; gap: 6px; align-content: start; cursor: pointer; }
+.dia:first-child { border-left: 0; box-shadow: inset 0 3px 0 var(--domingo); }
+.dia:hover, .dia:focus-visible, .dia[aria-pressed="true"] { background: var(--realce); outline: none; }
+.dia:focus-visible { box-shadow: inset 0 0 0 2px var(--chuva); }
+.dia__sem { font-size: .9rem; font-weight: 600; color: var(--tinta-2); }
+.dia:first-child .dia__sem, .dia:first-child .dia__num { color: var(--domingo); }
+.dia__num { font-size: clamp(2.2rem, 5vw, 3.6rem); font-weight: 900; font-stretch: 62%; line-height: .9; font-variant-numeric: tabular-nums; }
+.dia__tempo { font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; padding-bottom: 6px; border-bottom: 1px dotted var(--linha); }
+.dia__tempo.calor { color: var(--calor); }
+.dia__tempo.chuva { color: var(--chuva); }
+.tarefa { font-size: .85rem; line-height: 1.3; display: grid; }
+.tarefa b { font-weight: 700; }
+.tarefa span { color: var(--tinta-2); font-size: .78rem; }
+.nada { font-size: .85rem; color: var(--tinta-2); }
+.detalhe { border-top: 2px solid var(--tinta); padding: 16px 0 0; display: grid; gap: 8px; min-height: 9rem; }
+.detalhe ul { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; }
+.feito { font: inherit; font-size: .8rem; font-weight: 700; color: var(--parede); background: none; border: 1.5px solid var(--parede); border-radius: 3px; padding: 1px 8px; margin-left: 8px; cursor: pointer; }
+
+/* ordem */
+.ordem { margin: 0; padding: 0; list-style: none; counter-reset: o; display: grid; gap: 0; border-top: 1px solid var(--linha); }
+.ordem li { counter-increment: o; display: grid; grid-template-columns: 3rem minmax(0,1fr); gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--linha); }
+.ordem li::before { content: counter(o); font-size: 2rem; font-weight: 900; font-stretch: 62%; line-height: 1; color: var(--parede); }
+.ordem li div { display: grid; gap: 4px; min-width: 0; }
+
+.decidir { background: var(--papel-2); padding: 20px 24px; display: grid; gap: 12px; border-left: 4px solid var(--domingo); }
+.decidir ol { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<main class="wrap">
+
+<header style="display:grid;gap:14px">
+  <p class="rot">Plantabem · fluxo de assinatura · 25 de novembro de 2026</p>
+  <h1>Jornada do assinante</h1>
+  <p class="texto grande apoio">Tudo o que acontece entre o primeiro "oi" e a segunda semana de cuidados, como está hoje no código, com o que está fora do lugar e uma ordem para arrumar. A bagunça vem quase toda de um ponto: o WhatsApp está tentando mostrar coisas que só cabem numa tela.</p>
+</header>
+
+<section aria-labelledby="s-regra">
+  <p class="rot">A regra que organiza o resto</p>
+  <h2 id="s-regra">Cada canal com um papel só</h2>
+  <div class="papeis">
+    <div class="papel"><strong>WhatsApp</strong><p>Conversar e avisar. Mensagens curtas: foto, diagnóstico, "hoje é dia de regar", "feito". Sempre termina com um link quando há mais para ver.</p></div>
+    <div class="papel"><strong>Área do cliente</strong><p>Ver e planejar. A semana em folhinha, a ficha de cada planta, o histórico, as fotos. É aqui que a semana inteira aparece.</p></div>
+    <div class="papel"><strong>Painel da equipe</strong><p>Acompanhar. Conversas que precisam de pessoa, cobrança, custo da IA. O cliente nunca vê.</p></div>
+  </div>
+</section>
+
+<section aria-labelledby="s-hoje">
+  <p class="rot">Como está hoje</p>
+  <h2 id="s-hoje">Duas portas que não levam ao mesmo lugar</h2>
+  <p class="texto">O site e o WhatsApp gravam no mesmo banco, mas a ordem das etapas e a oferta são diferentes. Em vermelho, onde uma porta faz algo que a outra não faz.</p>
+  <div class="trilhas">
+    <table>
+      <thead><tr><th>Etapa</th><th>Pelo WhatsApp</th><th>Pelo site (/cadastro)</th></tr></thead>
+      <tbody>
+        <tr><td>Entrada</td><td>"Oi" e botão Aceito (LGPD)</td><td>Formulário em 5 passos, com Google opcional</td></tr>
+        <tr><td>Dados</td><td>Nome, cidade, e-mail pela conversa</td><td>Nome, WhatsApp, e-mail, cidade, pets</td></tr>
+        <tr><td>Planta</td><td>1 planta, com foto obrigatória</td><td class="dif">Várias plantas, sem foto: ficam "em análise"</td></tr>
+        <tr><td>Diagnóstico</td><td class="dif">Grátis, antes de pagar</td><td class="dif">Nenhum antes de pagar</td></tr>
+        <tr><td>Plano</td><td>Escolhido depois do diagnóstico</td><td>Escolhido no primeiro passo</td></tr>
+        <tr><td>Dia do aviso</td><td class="dif">Gravado como segunda</td><td class="dif">Gravado como domingo (escolha removida em 23/11)</td></tr>
+        <tr><td>Pagamento</td><td>Link na conversa, se configurado</td><td>Botão em /cadastro/pronto, se configurado</td></tr>
+        <tr><td>Depois</td><td colspan="2">Aviso semanal no WhatsApp · área do cliente com lista de cuidados · avaliação por 3 fotos na área</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section aria-labelledby="s-achados">
+  <p class="rot">Os pontos soltos</p>
+  <h2 id="s-achados">Nove coisas fora do lugar, na ordem em que o cliente as encontra</h2>
+  <ol class="achados">
+    <li class="achado"><span class="fase">Entrada</span><div class="corpo">
+      <h3>A oferta muda conforme a porta<span class="peso peso--alto">decidir</span></h3>
+      <p>O anúncio promete "a primeira foto é grátis". Quem entra pelo site paga antes de mandar qualquer foto e cadastra plantas que ninguém viu.</p>
+      <p class="prop">O WhatsApp vira a porta principal do teste. O formulário do site passa a ser só para quem já decidiu assinar, ou leva para o WhatsApp.</p>
+    </div></li>
+    <li class="achado"><span class="fase">Cadastro</span><div class="corpo">
+      <h3>Dia do aviso sem dono<span class="peso peso--alto">decidir</span></h3>
+      <p>O site grava domingo, o WhatsApp grava segunda, e o texto do produto e o prompt da IA ainda dizem que o cliente escolhe. Hoje dois clientes iguais recebem o aviso em dias diferentes conforme a porta.</p>
+      <p class="prop">Um dia fixo para todos (sugestão: domingo à tarde, para planejar a semana) e tirar "o cliente escolhe o dia" do PRODUCT.md e do prompt. A troca de dia pode voltar depois, como pedido pela conversa.</p>
+    </div></li>
+    <li class="achado"><span class="fase">Cadastro</span><div class="corpo">
+      <h3>Três lugares para cadastrar planta, dois para diagnosticar<span class="peso peso--medio">simplificar</span></h3>
+      <p>Planta entra pelo WhatsApp, pelo formulário do site e pelo botão "Cadastrar planta" da área. Diagnóstico sai pelo WhatsApp e pelas 3 fotos da área. Cada caminho grava a ficha de um jeito.</p>
+      <p class="prop">Planta nova sempre começa com foto. Na área, "Cadastrar planta" abre o mesmo fluxo das 3 fotos; no site, o formulário pede só os dados do cliente.</p>
+    </div></li>
+    <li class="achado"><span class="fase">1ª planta</span><div class="corpo">
+      <h3>A mensagem depois de cadastrar a planta é texto livre<span class="peso peso--alto">o ponto da bagunça</span></h3>
+      <p>A IA junta numa resposta só o diagnóstico, a rotina de rega e adubação e, logo em seguida, a oferta do plano. Cada vez sai num formato. Não existe modelo para essa mensagem.</p>
+      <p class="prop">Modelo fixo de 4 linhas (exemplo abaixo): como está, a rotina, o próximo cuidado e o link para a semana na área. A oferta do plano vai em outra mensagem.</p>
+    </div></li>
+    <li class="achado"><span class="fase">Pagamento</span><div class="corpo">
+      <h3>O link de pagamento ainda pode não existir</h3>
+      <p>Sem o link configurado, a IA diz que uma sócia envia em breve e o site diz "nos próximos dias". O cliente fica em "aguardando pagamento" sem prazo.</p>
+      <p class="prop">Depende da equipe do Mercado Pago. Enquanto isso, o caso cai em "Precisa de pessoa" no painel, para não ficar esquecido.</p>
+    </div></li>
+    <li class="achado"><span class="fase">Toda semana</span><div class="corpo">
+      <h3>O aviso semanal é uma lista sem dia da semana</h3>
+      <p>Sai como "• Costela: regar (26/11)", misturando atrasados com a semana, sem clima, sem dizer que dia é quarta.</p>
+      <p class="prop">Agrupar por dia ("qua 26 · Costela: regar"), no máximo 5 linhas, e o link da semana. Atrasados numa linha à parte.</p>
+    </div></li>
+    <li class="achado"><span class="fase">Toda semana</span><div class="corpo">
+      <h3>O clima é prometido, mas não existe<span class="peso peso--alto">promessa</span></h3>
+      <p>A oferta diz "de acordo com o clima da sua cidade". A API não consulta previsão nenhuma: a rotina é só "regar a cada N dias". A folhinha com temperatura só existe na home, com dados de exemplo.</p>
+      <p class="prop">Ligar uma previsão gratuita (Open-Meteo, sem chave) pela cidade do cliente: adiantar a rega em calor forte, adiar em chuva para plantas de fora, e mostrar a temperatura em cada dia.</p>
+    </div></li>
+    <li class="achado"><span class="fase">Toda semana</span><div class="corpo">
+      <h3>A folhinha desenha cuidados que o banco não guarda</h3>
+      <p>O banco aceita só rega, adubação e revisão, e nenhuma nota. A folhinha mostra "Mudar de lugar", poda, replantio e a nota "até a água sair pelo furo do vaso".</p>
+      <p class="prop">Guardar o tipo e uma nota curta em cada cuidado. É o que dá o "algo a mais" ao passar o mouse.</p>
+    </div></li>
+    <li class="achado"><span class="fase">Área</span><div class="corpo">
+      <h3>A área do cliente mostra a semana como lista</h3>
+      <p>"Cuidados desta semana" é uma lista simples. A folhinha já existe pronta em <code>web/src/components/Folhinha.tsx</code>, mas só aparece na home.</p>
+      <p class="prop">Usar a folhinha na área com dados reais: a semana de todas as plantas no topo, com filtro por planta, e a semana de cada planta dentro da ficha.</p>
+    </div></li>
+  </ol>
+</section>
+
+<section aria-labelledby="s-zap">
+  <p class="rot">A mensagem do WhatsApp</p>
+  <h2 id="s-zap">Curta no WhatsApp, completa na área</h2>
+  <div class="zap">
+    <figure><figcaption>Hoje (formato muda a cada vez)</figcaption>
+      <div class="balao balao--antes">Que bom, a Costela está cadastrada! 🌿 Pela foto, é uma costela-de-adão e está bem, com folhas firmes e sem sinal de praga. Ela gosta de luz indireta, então perto da janela da sala é ótimo, mas cuidado com o sol forte da tarde. Para a rotina: regue a cada 7 dias, até a água sair pelo furo do vaso, e deixe o solo secar entre uma rega e outra. Adube a cada 30 dias com meia colher… Nos próximos dias: hoje regar, quarta afastar do vidro, sábado adubar…
+E para continuar recebendo o aviso semanal e cadastrar mais plantas, temos três planos: Vaso…</div>
+    </figure>
+    <figure><figcaption>Proposta (sempre igual)</figcaption>
+      <div class="balao">*Costela cadastrada* ✅
+Costela-de-adão · está *bem*, folhas firmes e sem praga.
+
+Rotina: regar a cada 7 dias · adubar a cada 30.
+Próximo cuidado: *hoje*, regar até a água sair pelo furo do vaso.
+
+A semana inteira, com a previsão do tempo:
+plantabem.com.br/minha-area</div>
+      <p class="apoio" style="font-size:.85rem">A oferta do plano vai numa segunda mensagem, separada.</p>
+    </figure>
+  </div>
+</section>
+
+<section aria-labelledby="s-folha">
+  <p class="rot">A semana na área do cliente</p>
+  <h2 id="s-folha">Folhinha com todas as plantas, e o detalhe de cada dia</h2>
+  <p class="texto">Exemplo com duas plantas. Passe o mouse, toque ou use o teclado num dia para ver o porquê e o passo a passo; os botões de cima filtram por planta. Na ficha de cada planta, a mesma folhinha aparece só com ela.</p>
+  <div class="folha" id="folha">
+    <div class="folha__topo">
+      <strong>16 a 22 de novembro · São Paulo</strong>
+      <div class="filtros" role="group" aria-label="Filtrar por planta">
+        <button type="button" data-f="todas" aria-pressed="true">Todas</button>
+        <button type="button" data-f="Costela" aria-pressed="false">Costela</button>
+        <button type="button" data-f="Jiboia" aria-pressed="false">Jiboia</button>
+      </div>
+    </div>
+    <div class="dias-rolagem"><div class="dias" id="dias"></div></div>
+    <div class="detalhe" id="detalhe" aria-live="polite"></div>
+  </div>
+</section>
+
+<section aria-labelledby="s-ordem">
+  <p class="rot">Ordem para arrumar</p>
+  <h2 id="s-ordem">Primeiro decidir, depois mexer no código</h2>
+  <div class="decidir">
+    <h3>Três decisões antes de qualquer código</h3>
+    <ol>
+      <li>Qual é a porta do teste grátis: só o WhatsApp, ou o site também dá diagnóstico grátis?</li>
+      <li>O aviso semanal sai num dia fixo para todos? Qual dia?</li>
+      <li>O modelo da mensagem depois do cadastro da planta está bom como no exemplo acima?</li>
+    </ol>
+  </div>
+  <ol class="ordem">
+    <li><div><h3>Mensagem pós-cadastro e aviso semanal com modelo fixo</h3><p class="apoio">O que o cliente mais sente. Muda o prompt e <code>notices.ts</code>; não depende de mais nada.</p></div></li>
+    <li><div><h3>Folhinha na área do cliente com dados reais</h3><p class="apoio">Semana geral com filtro por planta, detalhe ao passar o mouse ou tocar, botão "Feito". Reaproveita <code>Folhinha.tsx</code>.</p></div></li>
+    <li><div><h3>Tipo e nota em cada cuidado</h3><p class="apoio">Mudar de lugar, poda, replantio e a nota curta. Alimenta o detalhe do passo 2.</p></div></li>
+    <li><div><h3>Previsão do tempo</h3><p class="apoio">Temperatura em cada dia e a rotina ajustada ao calor e à chuva. Cumpre o que a oferta já promete.</p></div></li>
+    <li><div><h3>Uma porta de entrada e um dia de aviso</h3><p class="apoio">Aplicar as decisões 1 e 2 no site, no prompt e no PRODUCT.md.</p></div></li>
+    <li><div><h3>Atualizar os manuais de teste</h3><p class="apoio">Os quatro em <code>docs/manuais</code>, para validar o fluxo de ponta a ponta com o roteiro novo.</p></div></li>
+  </ol>
+</section>
+
+</main>
+
+<script>
+(function () {
+  var W = [
+    { s: 'hoje', n: 16, t: '☀ 29°', c: '', tarefas: [
+      { p: 'Costela', a: 'Regar', nota: 'Até a água sair pelo furo do vaso', por: 'Faz 7 dias da última rega e o solo de cima já está seco.' } ] },
+    { s: 'ter', n: 17, t: '☀ 31°', c: '', tarefas: [] },
+    { s: 'qua', n: 18, t: '🌡 33°', c: 'calor', tarefas: [
+      { p: 'Costela', a: 'Mudar de lugar', nota: 'Afastar do vidro depois das 14 h', por: '33° previstos e sol da tarde batendo no vidro: as folhas podem queimar.' },
+      { p: 'Jiboia', a: 'Regar', nota: 'Adiantada um dia por causa do calor', por: 'Estava marcada para quinta; com 33°, o vaso de plástico seca antes.' } ] },
+    { s: 'qui', n: 19, t: '☁ 27°', c: '', tarefas: [] },
+    { s: 'sex', n: 20, t: '🌧 22°', c: 'chuva', tarefas: [] },
+    { s: 'sáb', n: 21, t: '☁ 24°', c: '', tarefas: [
+      { p: 'Costela', a: 'Adubar', nota: 'Meia colher de adubo, terra úmida', por: '30 dias desde a última adubação. Com a terra úmida da rega de segunda, o adubo não queima a raiz.' } ] },
+    { s: 'dom', n: 22, t: '☀ 28°', c: '', tarefas: [
+      { p: 'Jiboia', a: 'Olhar as folhas', nota: 'Frente e verso, procurando pontinhos', por: 'Revisão quinzenal de pragas.' } ] }
+  ];
+  var filtro = 'todas', sel = 0;
+  var dias = document.getElementById('dias'), det = document.getElementById('detalhe');
+  function vis(d) { return d.tarefas.filter(function (x) { return filtro === 'todas' || x.p === filtro; }); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function render() {
+    dias.innerHTML = W.map(function (d, i) {
+      var ts = vis(d);
+      var corpo = ts.length ? ts.map(function (x) {
+        return '<span class="tarefa"><b>' + esc(x.a) + '</b><span>' + (filtro === 'todas' ? esc(x.p) : esc(x.nota)) + '</span></span>';
+      }).join('') : '<span class="nada">— Nada a fazer</span>';
+      return '<button type="button" class="dia" data-i="' + i + '" aria-pressed="' + (i === sel) + '">' +
+        '<span class="dia__sem">' + d.s + '</span><span class="dia__num">' + d.n + '</span>' +
+        '<span class="dia__tempo ' + d.c + '">' + d.t + '</span>' + corpo + '</button>';
+    }).join('');
+    detalhe();
+  }
+  function detalhe() {
+    var d = W[sel], ts = vis(d);
+    var cab = '<p class="rot">' + (sel === 0 ? 'Hoje, ' : '') + d.s + ' ' + d.n + ' de novembro · ' + esc(d.t) + '</p>';
+    det.innerHTML = cab + (ts.length
+      ? '<ul>' + ts.map(function (x) {
+          return '<li><strong>' + esc(x.p) + ': ' + esc(x.a) + '</strong><button type="button" class="feito">Feito</button><br>' +
+            esc(x.nota) + '. <span class="apoio">Por quê: ' + esc(x.por) + '</span></li>';
+        }).join('') + '</ul>'
+      : '<p class="apoio">Nada a fazer neste dia' + (d.c === 'chuva' ? '. Com chuva, as plantas de fora não precisam de rega.' : '.') + '</p>');
+  }
+  dias.addEventListener('mouseover', function (e) { var b = e.target.closest('.dia'); if (b && +b.dataset.i !== sel) { sel = +b.dataset.i; marcar(); detalhe(); } });
+  dias.addEventListener('focusin', function (e) { var b = e.target.closest('.dia'); if (b) { sel = +b.dataset.i; marcar(); detalhe(); } });
+  dias.addEventListener('click', function (e) { var b = e.target.closest('.dia'); if (b) { sel = +b.dataset.i; marcar(); detalhe(); } });
+  function marcar() { dias.querySelectorAll('.dia').forEach(function (b) { b.setAttribute('aria-pressed', String(+b.dataset.i === sel)); }); }
+  det.addEventListener('click', function (e) { if (e.target.classList.contains('feito')) { e.target.textContent = 'Feito ✓'; e.target.disabled = true; } });
+  document.querySelectorAll('.filtros button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      filtro = b.dataset.f;
+      document.querySelectorAll('.filtros button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      render();
+    });
+  });
+  render();
+})();
+</script>

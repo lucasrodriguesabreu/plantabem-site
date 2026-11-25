@@ -46,6 +46,8 @@ export type ReminderType = 'rega' | 'adubacao' | 'revisao';
 export interface Config {
   paymentLink: string;
   whatsappNumber: string;
+  /** Formulário de cadastro do site ligado (senão, com WhatsApp, /cadastro leva ao WhatsApp). */
+  signupForm?: boolean;
   /** Client id do Google; vazio = sem botão "Continuar com o Google". */
   googleClientId?: string;
 }
@@ -189,6 +191,8 @@ export interface WeekReminder extends Reminder {
   customerName: string;
 }
 export interface Metrics {
+  /** Funil do teste grátis no WhatsApp, da primeira conversa ao pagamento. */
+  funnel: { etapa: string; n: number }[];
   goals: { payingCustomers: number; secondMonthRenewalRate: number };
   customers: { activePaying: number; awaitingPayment: number; cancelled: number };
   newThisWeek: { signups: number; activations: number };

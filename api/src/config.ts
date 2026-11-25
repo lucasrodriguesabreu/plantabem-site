@@ -56,6 +56,16 @@ export interface Config {
   /** Só desenvolvimento: escreve o código de acesso no log quando o WhatsApp está desligado. */
   devLoginCodes: boolean;
   /**
+   * Previsão do tempo (Open-Meteo) para montar a semana. `WEATHER=off` desliga.
+   * O endereço gratuito é para uso não comercial; com `OPEN_METEO_API_KEY` usa o plano pago.
+   */
+  weather: { enabled: boolean; apiKey: string };
+  /**
+   * Formulário de cadastro do site (/cadastro). Desligado por padrão durante o teste:
+   * com o WhatsApp configurado, /cadastro só leva ao WhatsApp. `SIGNUP_FORM=on` liga de novo.
+   */
+  signupForm: boolean;
+  /**
    * App isolado (subdomínio `financeiro.plantabem.com.br`) que fala com a API do
    * Mercado Pago — as credenciais do Mercado Pago nunca entram nesta API. Aqui só
    * ficam os dois segredos que ligam os dois apps.
@@ -100,6 +110,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     loginTemplate: (env.WHATSAPP_LOGIN_TEMPLATE ?? '').trim(),
     noticeTemplate: (env.WHATSAPP_NOTICE_TEMPLATE ?? '').trim(),
     devLoginCodes: env.DEV_LOGIN_CODES === '1',
+    weather: { enabled: env.WEATHER !== 'off', apiKey: (env.OPEN_METEO_API_KEY ?? '').trim() },
+    signupForm: env.SIGNUP_FORM === 'on',
     financeiro: {
       checkoutUrl: (env.FINANCEIRO_URL ?? '').trim().replace(/\/+$/, ''),
       linkSecret: (env.CHECKOUT_LINK_SECRET ?? '').trim(),

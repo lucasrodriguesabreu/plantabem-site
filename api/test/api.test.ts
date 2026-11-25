@@ -100,14 +100,14 @@ describe('rotas públicas', () => {
 
   test('GET /api/config devolve link de pagamento e WhatsApp', async () => {
     const { json } = await req(app, 'GET', '/api/config');
-    assert.deepEqual(json, { paymentLink: 'https://pagamento.exemplo/teste', whatsappNumber: '11999990000', googleClientId: '' });
+    assert.deepEqual(json, { paymentLink: 'https://pagamento.exemplo/teste', whatsappNumber: '11999990000', signupForm: false, googleClientId: '' });
   });
 
   test('GET /api/config devolve vazios sem variáveis de ambiente', async () => {
     const config = { ...loadConfig({}), dbPath: ':memory:' };
     const bare = createApp({ db: openDb(':memory:'), config, services: silentServices });
     const { json } = await req(bare, 'GET', '/api/config');
-    assert.deepEqual(json, { paymentLink: '', whatsappNumber: '', googleClientId: '' });
+    assert.deepEqual(json, { paymentLink: '', whatsappNumber: '', signupForm: false, googleClientId: '' });
   });
 
   test('signup válido grava cliente, pets e plantas', async () => {
@@ -535,6 +535,9 @@ describe('painel da equipe', () => {
     assert.match(json.topQuestions[0].question, /toxicidade/i);
     assert.deepEqual(json.goals, { payingCustomers: 30, secondMonthRenewalRate: 0.6, aiCostMaxShareOfPlan: 0.2 });
     assert.equal(json.aiCostThisMonth.requests, 0);
+    assert.equal(json.funnel.length, 7, 'funil da conversa até o pagamento');
+    assert.equal(json.funnel[0].etapa, 'Conversas');
+    assert.equal(json.funnel.at(-1).etapa, 'Pagaram');
   });
 
   test('exclusão LGPD apaga todos os dados do cliente', async () => {
