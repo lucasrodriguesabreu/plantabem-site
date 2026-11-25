@@ -1,6 +1,6 @@
 import { all, get, run } from '../db.ts';
 import { nowISO, todayISO } from '../lib/dates.ts';
-import { loadWeekPlan, weekPlanLines, weekPlanSummary, ddmm, type WeekPlan } from '../lib/weekPlan.ts';
+import { loadWeekPlan, weatherLine, weekPlanLines, weekPlanSummary, ddmm, type WeekPlan } from '../lib/weekPlan.ts';
 import { WEEKDAYS, type Weekday } from '../types.ts';
 import { findWaContactByPhone } from './assistantTools.ts';
 import { sendAndRecord, type ConversationDeps } from './conversation.ts';
@@ -54,9 +54,9 @@ export function noticeText(firstName: string, plan: WeekPlan, siteUrl: string): 
   if (!tasks) {
     return `Oi, ${firstName}! 🌿 Esta semana não há cuidado marcado nas suas plantas. Que tal mandar uma foto nova de cada uma para eu acompanhar como estão?`;
   }
-  const where = plan.hasWeather ? `, com a previsão do tempo para ${plan.city}` : '';
+  const where = weatherLine(plan);
   return (
-    `Oi, ${firstName}! 🌿 Sua semana de ${ddmm(plan.from)} a ${ddmm(plan.to)}${where}:\n\n${weekPlanLines(plan)}\n\n` +
+    `Oi, ${firstName}! 🌿 Sua semana de ${ddmm(plan.from)} a ${ddmm(plan.to)}.${where ? ` ${where}` : ''}\n\n${weekPlanLines(plan)}\n\n` +
     `Quando fizer, é só me contar. O porquê de cada cuidado fica na sua área: ${siteUrl}/minha-area`
   );
 }

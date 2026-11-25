@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { all, get, run, type DB } from '../db.ts';
 import { nowISO, todayISO } from '../lib/dates.ts';
-import { loadWeekPlan, weekPlanLines } from '../lib/weekPlan.ts';
+import { loadWeekPlan, weatherLine, weekPlanLines } from '../lib/weekPlan.ts';
 import { planPrice } from '../plans.ts';
 import { MAX_MEDIA_BYTES, mimeOf, resolveMedia, saveMedia } from '../lib/media.ts';
 import type { KeyedQueue } from '../lib/queue.ts';
@@ -210,7 +210,7 @@ export async function weekMessage(deps: Pick<ConversationDeps, 'db' | 'services'
   if (!names.length) return null;
   const whose = names.length === 1 ? `da ${names[0]}` : 'das suas plantas';
   const title = plan.trial ? `*Os próximos ${plan.days.length} dias ${whose}* 🌿` : `*A semana ${whose}* 🌿`;
-  const where = plan.hasWeather ? `\nCom a previsão do tempo para ${plan.city}.` : '';
+  const where = weatherLine(plan) ? `\n${weatherLine(plan)}` : '';
   const area = `O porquê de cada cuidado fica na sua área: ${deps.config.siteUrl}/minha-area`;
   // Teste grátis: só os primeiros dias; a semana completa (e todo domingo) é o que se assina.
   const offer = plan.trial

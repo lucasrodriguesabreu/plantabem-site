@@ -61,6 +61,8 @@ export interface PlanReminder {
 
 /** Quantos dias o teste grátis enxerga (decisão de 25/11/2026: a semana completa é o produto pago). */
 export const TRIAL_DAYS = 3;
+/** Previsão confiável o bastante para mudar a rega (não regar, adiantar): hoje e os 2 dias seguintes. */
+export const RELIABLE_DAYS = 3;
 export const HOT_C = 32;
 export const COLD_C = 8;
 export const RAIN_MM = 5;
@@ -84,8 +86,15 @@ function routineTask(p: PlanPlant, r: PlanReminder, overdue: boolean): PlanTask 
   const late = overdue ? ` Estava marcado para ${ddmm(r.nextDate)}.` : '';
   const base = { reminderId: r.id, plantId: p.id, plant: p.nickname, overdue, why: `${every}${late}` };
   if (r.type === 'rega') {
+    // Rega por calendário afoga planta de vaso: o cuidado é conferir a terra antes.
     const semFuro = /sem furo/i.test(p.potType);
-    return { ...base, care: 'rega', label: 'regar', note: semFuro ? 'devagar, sem encharcar: o vaso não tem furo' : 'até a água sair pelo furo do vaso' };
+    return {
+      ...base,
+      care: 'rega',
+      label: 'regar se a terra estiver seca',
+      note: semFuro ? 'devagar, sem encharcar: o vaso não tem furo' : 'até a água sair pelo furo do vaso',
+      why: `Toque a terra com o dedo: se ainda estiver úmida, espere mais um dia. ${base.why}`,
+    };
   }
   if (r.type === 'adubacao') return { ...base, care: 'adubacao', label: 'adubar', note: 'com a terra úmida, logo depois de regar' };
   return { ...base, care: 'revisao', label: 'olhar folhas e pragas', note: 'frente e verso das folhas e a base do caule' };
@@ -132,7 +141,8 @@ export function buildWeekPlan(input: {
     for (; date <= last; date = r.frequencyDays ? addDays(date, r.frequencyDays) : '9999-12-31') {
       let day = dayOf(date)!;
       let task = routineTask(p, r, false);
-      if (r.type === 'rega') {
+      const reliable = days.indexOf(day) < RELIABLE_DAYS;
+      if (r.type === 'rega' && reliable) {
         const w = day.weather;
         const before = dayOf(addDays(date, -1));
         if (p.environment === 'fora' && w && w.rainMm >= RAIN_MM) {
@@ -211,7 +221,7 @@ export async function loadWeekPlan(
 const ICON: Record<WeatherKind, string> = { sol: '☀️', nublado: '⛅', chuva: '🌧️', calor: '🌡️', frio: '❄️' };
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const taskText = (t: PlanTask) => `${t.label}${t.note ? `, ${t.note}` : ''}${t.overdue ? ' (atrasado)' : ''}`;
+const taskText = (t: PlanTask) => `${t.label}${t.note ? ` (${t.note})` : ''}${t.overdue ? ', atrasado' : ''}`;
 const MAX_LINES_PER_DAY = 6;
 
 /**
@@ -232,6 +242,13 @@ export function weekPlanLines(plan: WeekPlan): string {
       return `${head}\n${lines.join('\n')}`;
     })
     .join('\n');
+}
+
+/** Diz de onde veio o clima, ou que ele não veio (a promessa da oferta não falha em silêncio). */
+export function weatherLine(plan: WeekPlan): string {
+  if (plan.hasWeather) return `Com a previsão do tempo para ${plan.city}.`;
+  if (plan.city) return `Não consegui a previsão do tempo de ${plan.city} agora: estes cuidados seguem a rotina de cada planta.`;
+  return '';
 }
 
 /** Uma linha só, para o parâmetro do modelo da Meta (sem quebra de linha). */

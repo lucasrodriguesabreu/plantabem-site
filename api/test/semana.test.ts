@@ -43,25 +43,35 @@ describe('a semana dia a dia', () => {
     const ter = plan.days[2]!;
     assert.ok(ter.tasks.some((t) => t.plant === 'Costela' && t.care === 'sol' && /afastar do vidro/.test(t.note!)));
     assert.ok(!ter.tasks.some((t) => t.plant === 'Samambaia' && t.care === 'sol'), 'planta de sombra não precisa');
-    const rega = ter.tasks.find((t) => t.care === 'rega');
-    assert.ok(rega, 'a rega de quarta passou para terça, depois do dia de 33°');
-    assert.match(rega!.why, /Adiantada um dia por causa do calor \(33°\)/);
-    assert.ok(!plan.days[3]!.tasks.some((t) => t.care === 'rega'));
+    // Quarta é o 4º dia: longe demais para a previsão mudar a rega.
+    assert.ok(plan.days[3]!.tasks.some((t) => t.care === 'rega'), 'a rega de quarta fica na quarta');
+
+    const hotTomorrow = FORECAST.map((f, i) => (i === 1 ? { ...f, tMax: 34 } : f));
+    const soon = buildWeekPlan({ today: TODAY, city: 'SP', plants: [costela], reminders: [rem(1, 1, 'rega', '2026-11-24', 7)], forecast: hotTomorrow });
+    const rega = soon.days[1]!.tasks.find((t) => t.care === 'rega');
+    assert.ok(rega, 'a rega de terça passou para segunda, dia de 34°');
+    assert.match(rega!.why, /Adiantada um dia por causa do calor \(34°\)/);
+    assert.match(rega!.why, /Toque a terra com o dedo/);
+    assert.ok(!soon.days[2]!.tasks.some((t) => t.care === 'rega'));
   });
 
-  test('chuva: planta de fora não precisa regar; vaso sem furo pede rega com cuidado', () => {
+  test('chuva: planta de fora não precisa regar nos primeiros dias; vaso sem furo pede rega com cuidado', () => {
+    const rainTomorrow = FORECAST.map((f, i) => (i === 1 ? { ...f, rainMm: 12, rainProb: 90, code: 63 } : f));
     const plan = buildWeekPlan({
       today: TODAY,
       city: 'SP',
       plants: [samambaia],
-      reminders: [rem(1, 2, 'rega', '2026-11-26', 7), rem(2, 2, 'rega', '2026-11-22', null)],
-      forecast: FORECAST,
+      reminders: [rem(1, 2, 'rega', '2026-11-23', 3), rem(2, 2, 'rega', '2026-11-22', null)],
+      forecast: rainTomorrow,
     });
-    const qui = plan.days[4]!.tasks[0]!;
-    assert.equal(qui.care, 'chuva');
-    assert.equal(qui.label, 'não regar');
-    assert.match(qui.why, /12 mm de chuva/);
+    const seg = plan.days[1]!.tasks[0]!;
+    assert.equal(seg.care, 'chuva');
+    assert.equal(seg.label, 'não regar');
+    assert.match(seg.why, /12 mm de chuva/);
     assert.match(plan.days[0]!.tasks[0]!.note!, /o vaso não tem furo/);
+    // A chuva de quinta (5º dia) não cancela a rega: a previsão ainda pode mudar.
+    const late = buildWeekPlan({ today: TODAY, city: 'SP', plants: [samambaia], reminders: [rem(1, 2, 'rega', '2026-11-26', 7)], forecast: FORECAST });
+    assert.equal(late.days[4]!.tasks[0]!.care, 'rega');
   });
 
   test('frio: proteger a planta de fora', () => {
@@ -74,15 +84,15 @@ describe('a semana dia a dia', () => {
     const one = buildWeekPlan({ today: TODAY, city: 'SP', plants: [costela], reminders: [rem(1, 1, 'rega', TODAY, 7), rem(2, 1, 'adubacao', '2026-11-27', 30)], forecast: FORECAST });
     const lines = weekPlanLines(one).split('\n');
     assert.equal(lines.length, 7);
-    assert.equal(lines[0], '*Domingo, 22/11* ☀️ 29°: regar, até a água sair pelo furo do vaso');
+    assert.equal(lines[0], '*Domingo, 22/11* ☀️ 29°: regar se a terra estiver seca (até a água sair pelo furo do vaso)');
     assert.equal(lines[1], '*Segunda-feira, 23/11* ☀️ 31°: nada a fazer');
-    assert.equal(lines[2], '*Terça-feira, 24/11* 🌡️ 33°: tirar do sol forte, afastar do vidro e do sol da tarde');
+    assert.equal(lines[2], '*Terça-feira, 24/11* 🌡️ 33°: tirar do sol forte (afastar do vidro e do sol da tarde)');
     assert.match(lines[5]!, /^\*Sexta-feira, 27\/11\* ⛅ 24°: adubar/);
 
     const two = buildWeekPlan({ today: TODAY, city: 'SP', plants: [costela, samambaia], reminders: [rem(1, 1, 'rega', TODAY, 7), rem(2, 2, 'rega', TODAY, 7)], forecast: null });
     const text = weekPlanLines(two);
-    assert.match(text, /^\*Domingo, 22\/11\*\n• Costela: regar, até a água sair pelo furo do vaso\n• Samambaia: regar, devagar/);
-    assert.match(weekPlanSummary(two), /^dom 22\/11: Costela regar, Samambaia regar$/);
+    assert.match(text, /^\*Domingo, 22\/11\*\n• Costela: regar se a terra estiver seca \(até a água sair pelo furo do vaso\)\n• Samambaia: regar se a terra estiver seca \(devagar/);
+    assert.match(weekPlanSummary(two), /^dom 22\/11: Costela regar se a terra estiver seca, Samambaia regar se a terra estiver seca$/);
   });
 });
 

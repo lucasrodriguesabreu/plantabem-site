@@ -218,8 +218,13 @@ describe('área do cliente: plantas e painel', () => {
     assert.equal(all7.json.days.length, 7);
     assert.equal(all7.json.hasWeather, true);
     assert.equal(all7.json.days[0].tasks[0].plant, 'Costela');
-    assert.equal(all7.json.days[0].tasks[0].label, 'regar');
+    assert.equal(all7.json.days[0].tasks[0].label, 'regar se a terra estiver seca');
     assert.ok(all7.json.days[1].tasks.some((t: any) => t.plant === 'Lírio' && t.care === 'sol'), '34° tira do sol a planta de sol direto');
+
+    // O contador do painel é a mesma conta da folhinha.
+    const dash = await req(withWeather, 'GET', '/api/me/dashboard', undefined, cookie);
+    const tasks = all7.json.days.reduce((n: number, d: any) => n + d.tasks.length, 0);
+    assert.equal(dash.json.summary.thisWeek, tasks);
 
     const one = await req(withWeather, 'GET', `/api/me/semana?planta=${costela!.id}`, undefined, cookie);
     assert.deepEqual(one.json.plants.map((p: any) => p.nickname), ['Costela']);

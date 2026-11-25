@@ -278,7 +278,7 @@ export function meRoutes({ db, config, services }: Deps, limiter: MiddlewareHand
   app.get('/', (c) => c.json({ user: profile(c.get('customer').id) }));
 
   /** Tudo o que a tela inicial da área do cliente mostra, numa chamada só. */
-  app.get('/dashboard', (c) => {
+  app.get('/dashboard', async (c) => {
     const id = c.get('customer').id;
     const me = profile(id);
     const plants = all<{ toxicity: string; health: string | null }>(
@@ -315,6 +315,8 @@ export function meRoutes({ db, config, services }: Deps, limiter: MiddlewareHand
       id,
     ).map(plain);
 
+    const week = await loadWeekPlan(db, services.weather, id, today);
+    const weekTasks = week.days.flatMap((d) => d.tasks);
     const count = (key: 'toxicity' | 'health', value: string | null) => plants.filter((p) => p[key] === value).length;
     return c.json({
       user: me,
@@ -327,8 +329,9 @@ export function meRoutes({ db, config, services }: Deps, limiter: MiddlewareHand
         bem: count('health', 'bem'),
         atencao: count('health', 'atencao'),
         analise: count('health', 'analise'),
-        overdue: reminders.filter((r) => r.overdue).length,
-        thisWeek: reminders.length,
+        // A mesma conta da folhinha (semana dia a dia), para os números baterem na tela.
+        overdue: weekTasks.filter((t) => t.overdue).length,
+        thisWeek: weekTasks.length,
       },
       plants,
       pets,

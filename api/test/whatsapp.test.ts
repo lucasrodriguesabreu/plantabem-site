@@ -334,7 +334,7 @@ describe('conversa com a IA (Claude falso)', () => {
     assert.equal(week.kind, 'text');
     assert.match(week.text, /^\*Os próximos 3 dias da Costela da sala\* 🌿/);
     assert.equal(week.text.match(/^\*(Domingo|Segunda|Terça|Quarta|Quinta|Sexta|Sábado)/gm)?.length, 3, 'um dia por linha');
-    assert.match(week.text, /: regar, até a água sair pelo furo do vaso/);
+    assert.match(week.text, /: regar se a terra estiver seca \(até a água sair pelo furo do vaso\)/);
     assert.match(week.text, /: nada a fazer/);
     assert.match(week.text, /https:\/\/plantabem\.exemplo\/minha-area/);
     assert.match(week.text, /chega todo domingo para quem assina: R\$ 19,90 por mês, sem fidelidade\. Quer assinar\?/);
@@ -372,6 +372,33 @@ describe('conversa com a IA (Claude falso)', () => {
     // Histórico: a IA vê as mensagens anteriores.
     const lastTurn = assistant.turns.at(-1)!;
     assert.ok(lastTurn.history.some((h) => h.role === 'assistant' && h.text.includes('excesso de rega')));
+  });
+
+  test('várias plantas com rotina na mesma rodada geram uma mensagem de semana só; sem previsão, a mensagem diz', async () => {
+    const { db, assistant, whatsapp } = ctx;
+    const { customerId } = linkedCustomer(db, PHONE);
+    const a = addPlant(db, customerId, 'Costela');
+    const b = addPlant(db, customerId, 'Jiboia');
+    assistant.steps.push(async (_turn, tools) => {
+      for (const id of [a, b]) {
+        const r = await tools('definir_cuidados', {
+          planta_id: id, rega_a_cada_dias: 5, adubacao_a_cada_dias: null, revisao_a_cada_dias: null,
+          rega_proxima_em_dias: 0, adubacao_proxima_em_dias: null,
+        });
+        assert.ok(r.ok, r.content);
+      }
+      return 'Rotinas definidas! Os cuidados dos próximos dias vêm a seguir.';
+    });
+    const before = whatsapp.sent.length;
+    await send(ctx, msg.text('Define a rotina das duas?'));
+    const out = whatsapp.sent.slice(before) as { kind: string; text: string }[];
+    assert.equal(out.length, 2, 'a resposta da IA e uma mensagem de semana');
+    const week = out[1]!.text;
+    assert.match(week, /^\*A semana das suas plantas\* 🌿/, 'assinante recebe os 7 dias');
+    assert.match(week, /• Costela: regar se a terra estiver seca/);
+    assert.match(week, /• Jiboia: regar se a terra estiver seca/);
+    assert.match(week, /Não consegui a previsão do tempo de São Paulo agora/);
+    assert.doesNotMatch(week, /Quer assinar/, 'assinante não recebe oferta');
   });
 
   test('o servidor garante a ordem do teste grátis', async () => {
@@ -793,11 +820,11 @@ describe('cuidados e avisos da semana', () => {
     assert.equal(bad.ok, false);
     const week = JSON.parse((await tools('semana', {})).content);
     assert.equal(week.dias.length, 7);
-    assert.ok(week.dias.some((d: { cuidados: { fazer: string }[] }) => d.cuidados.some((c) => c.fazer === 'regar')));
+    assert.ok(week.dias.some((d: { cuidados: { fazer: string }[] }) => d.cuidados.some((c) => c.fazer === 'regar se a terra estiver seca')));
     // A próxima rega pode ser marcada para hoje (terra seca na foto).
     await tools('definir_cuidados', { planta_id: plantId, rega_a_cada_dias: 4, adubacao_a_cada_dias: null, revisao_a_cada_dias: null, rega_proxima_em_dias: 0, adubacao_proxima_em_dias: null });
     const today = JSON.parse((await tools('semana', {})).content).dias[0];
-    assert.ok(today.cuidados.some((c: { fazer: string }) => c.fazer === 'regar'));
+    assert.ok(today.cuidados.some((c: { fazer: string }) => c.fazer === 'regar se a terra estiver seca'));
   });
 
   test('pausar_avisos grava a escolha do cliente', async () => {
@@ -816,7 +843,7 @@ describe('cuidados e avisos da semana', () => {
     const sent = ctx.whatsapp.sent.at(-1) as { kind: string; text: string };
     assert.equal(sent.kind, 'text');
     assert.match(sent.text, /Sua semana de 22\/11 a 28\/11/);
-    assert.match(sent.text, /^\*Domingo, 22\/11\*: regar, até a água sair pelo furo do vaso$/m);
+    assert.match(sent.text, /^\*Domingo, 22\/11\*: regar se a terra estiver seca \(até a água sair pelo furo do vaso\)$/m);
     assert.match(sent.text, /^\*Segunda-feira, 23\/11\*: nada a fazer$/m);
     const r2 = await runWeeklyNotices(deps(''), new Date(SUNDAY.getTime() + 3600_000));
     assert.equal(r2.sent, 0, 'não repete no mesmo dia');

@@ -470,7 +470,7 @@ function Painel({ data, onOpen, onNew, onChanged }: { data: Dashboard; onOpen: (
           </span>
         </div>
         <div className="ma__numero">
-          <span className="ma__numero-rot">Cuidados nesta semana</span>
+          <span className="ma__numero-rot">{user.status === 'ativo' ? 'Cuidados nesta semana' : 'Cuidados nos próximos 3 dias'}</span>
           <span className="ma__numero-val num">{summary.thisWeek}</span>
           {summary.overdue > 0 && <span className="ma__numero-nota ma__numero-nota--alerta">{summary.overdue} atrasado{summary.overdue > 1 ? 's' : ''}</span>}
         </div>
