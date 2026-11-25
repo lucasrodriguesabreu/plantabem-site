@@ -231,6 +231,11 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX idx_wa_diagnoses_contact ON wa_diagnoses(contact_id, id);
   ALTER TABLE customers ADD COLUMN last_notice_at TEXT;
   `,
+  // v7: funil de venda no WhatsApp — quando a oferta (com o link) saiu e quando foi o lembrete.
+  `
+  ALTER TABLE wa_contacts ADD COLUMN offer_sent_at TEXT;
+  ALTER TABLE wa_contacts ADD COLUMN followup_sent_at TEXT;
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

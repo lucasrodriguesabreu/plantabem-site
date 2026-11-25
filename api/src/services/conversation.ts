@@ -3,6 +3,7 @@ import { all, get, run, type DB } from '../db.ts';
 import { nowISO, todayISO } from '../lib/dates.ts';
 import { loadWeekPlan, weatherLine, weekPlanLines } from '../lib/weekPlan.ts';
 import { planPrice } from '../plans.ts';
+import type { Cycle, PlanId } from '../types.ts';
 import { MAX_MEDIA_BYTES, mimeOf, resolveMedia, saveMedia } from '../lib/media.ts';
 import type { KeyedQueue } from '../lib/queue.ts';
 import type { Config } from '../config.ts';
@@ -198,11 +199,15 @@ function roundPhotos(db: DB, contactId: number, messageId: number, current: stri
 }
 
 /**
- * A semana dia a dia das plantas que acabaram de ganhar rotina, com o clima da cidade
- * (no teste grátis, só os primeiros dias, com a oferta da semana completa).
+ * A semana dia a dia das plantas que acabaram de ganhar rotina, com o clima da cidade.
  * Mensagem do sistema (sempre no mesmo formato), enviada logo depois da resposta da IA.
+ * No teste grátis: só os primeiros dias e a oferta da semana completa, já com o link de pagamento.
  */
-export async function weekMessage(deps: Pick<ConversationDeps, 'db' | 'services' | 'config'>, contactId: number, plantIds: number[]): Promise<string | null> {
+export async function weekMessage(
+  deps: Pick<ConversationDeps, 'db' | 'services' | 'config'>,
+  contactId: number,
+  plantIds: number[],
+): Promise<{ text: string; offer: boolean } | null> {
   const contact = loadContact(deps.db, contactId);
   if (!contact.customerId) return null;
   const plan = await loadWeekPlan(deps.db, deps.services.weather, contact.customerId, todayISO(), { plantIds });
@@ -212,11 +217,28 @@ export async function weekMessage(deps: Pick<ConversationDeps, 'db' | 'services'
   const title = plan.trial ? `*Os próximos ${plan.days.length} dias ${whose}* 🌿` : `*A semana ${whose}* 🌿`;
   const where = weatherLine(plan) ? `\n${weatherLine(plan)}` : '';
   const area = `O porquê de cada cuidado fica na sua área: ${deps.config.siteUrl}/minha-area`;
-  // Teste grátis: só os primeiros dias; a semana completa (e todo domingo) é o que se assina.
-  const offer = plan.trial
-    ? `\n\nA semana completa, dia a dia e ajustada ao clima, chega todo domingo para quem assina: R$ ${reais(planPrice('vaso', 'mensal'))} por mês, sem fidelidade. Quer assinar?`
-    : '';
-  return `${title}${where}\n\n${weekPlanLines(plan)}\n\n${area}${offer}`;
+  const offer = plan.trial ? `\n\n${await offerText(deps, contact.customerId)}` : '';
+  return { text: `${title}${where}\n\n${weekPlanLines(plan)}\n\n${area}${offer}`, offer: plan.trial };
+}
+
+/**
+ * A oferta do teste e o link na mesma mensagem, quando o pagamento está ligado. Quem entrou pelo
+ * WhatsApp está no Vaso mensal (R$ 19,90); quem escolheu outro plano no site vê o dele.
+ */
+export async function offerText(deps: Pick<ConversationDeps, 'db' | 'services'>, customerId: number): Promise<string> {
+  const c = get<{ name: string; email: string | null; plan: PlanId; cycle: Cycle }>(
+    deps.db, 'SELECT name, email, plan, cycle FROM customers WHERE id = ?', customerId,
+  )!;
+  const amount = planPrice(c.plan, c.cycle);
+  const price = `R$ ${reais(amount)} ${c.cycle === 'anual' ? 'por ano' : 'por mês'}`;
+  const head = `A semana completa, dia a dia e ajustada ao clima, chega todo domingo para quem assina: ${price}, sem fidelidade.`;
+  let url = '';
+  try {
+    url = (await deps.services.payment.createCheckout({ customerId, name: c.name, email: c.email, plan: c.plan, cycle: c.cycle, amountCents: amount })).url;
+  } catch (err) {
+    console.error(`[pagamento] sem link para o cliente #${customerId}:`, err);
+  }
+  return url ? `${head}\nPara assinar: ${url}` : `${head} Quer assinar?`;
 }
 
 const reais = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
@@ -335,7 +357,10 @@ async function processMessage(deps: ConversationDeps, messageId: number): Promis
     if (result.text) await sendAndRecord(deps, contact.id, { text: result.text }, 'ia');
     if (routineChanged.size && !result.refused) {
       const week = await weekMessage(deps, contact.id, [...routineChanged]);
-      if (week) await sendAndRecord(deps, contact.id, { text: week }, 'ia');
+      if (week) {
+        const sent = await sendAndRecord(deps, contact.id, { text: week.text }, 'ia');
+        if (sent.ok && week.offer) run(db, 'UPDATE wa_contacts SET offer_sent_at = COALESCE(offer_sent_at, ?) WHERE id = ?', nowISO(), contact.id);
+      }
     }
     if (result.refused) {
       markHuman('a IA não respondeu');

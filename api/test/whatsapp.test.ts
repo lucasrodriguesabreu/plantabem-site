@@ -12,6 +12,7 @@ import { KeyedQueue } from '../src/lib/queue.ts';
 import type { Assistant, AssistantResult, AssistantTurn } from '../src/services/assistant.ts';
 import { TOOL_DEFINITIONS, contactSnapshot, createToolExecutor, type ToolExecutor } from '../src/services/assistantTools.ts';
 import { DisabledGoogleAuth } from '../src/services/google.ts';
+import { runFollowUps } from '../src/services/followups.ts';
 import { runWeeklyNotices } from '../src/services/notices.ts';
 import { NoopWhatsAppService } from '../src/services/whatsapp.ts';
 
@@ -339,7 +340,8 @@ describe('conversa com a IA (Claude falso)', () => {
     assert.match(week.text, /: regar se a terra estiver seca \(até a água sair pelo furo do vaso\)/);
     assert.match(week.text, /: nada a fazer/);
     assert.match(week.text, /https:\/\/plantabem\.exemplo\/minha-area/);
-    assert.match(week.text, /chega todo domingo para quem assina: R\$ 19,90 por mês, sem fidelidade/);
+    assert.match(week.text, /chega todo domingo para quem assina: R\$ 19,90 por mês, sem fidelidade\.\nPara assinar: https:\/\/pagamento\.exemplo\/teste$/, 'oferta e link na mesma mensagem');
+    assert.ok(get<{ at: string | null }>(db, 'SELECT offer_sent_at AS at FROM wa_contacts')!.at, 'oferta registrada no funil');
 
     const plant = get<{ id: number; location: string; health: string }>(db, 'SELECT id, location, health FROM plants')!;
     assert.equal(plant.location, 'sala, perto da janela');
@@ -887,6 +889,36 @@ describe('cuidados e avisos da semana', () => {
     run(ctx.db, 'UPDATE wa_contacts SET paused_notices = 0 WHERE id = ?', contactId);
     run(ctx.db, `UPDATE customers SET status = 'cancelado' WHERE id = ?`, customerId);
     assert.equal((await runWeeklyNotices(deps(''), SUNDAY)).sent, 0, 'cancelado');
+    assert.equal(ctx.whatsapp.sent.length, 0);
+  });
+
+  test('lembrete do teste grátis: ~20 h depois da oferta, dentro da janela, uma vez só', async () => {
+    const { customerId, contactId } = linkedCustomer(ctx.db, PHONE);
+    addPlant(ctx.db, customerId, 'Costela');
+    run(ctx.db, `UPDATE customers SET status = 'aguardando_pagamento' WHERE id = ?`, customerId);
+    const offerAt = new Date('2026-11-22T13:00:00Z');
+    run(ctx.db, 'UPDATE wa_contacts SET offer_sent_at = ?, last_inbound_at = ? WHERE id = ?', offerAt.toISOString(), offerAt.toISOString(), contactId);
+    const d = { db: ctx.db, services: ctx.services as never, config: loadConfig({}), queue: ctx.queue };
+
+    assert.equal((await runFollowUps(d, new Date(offerAt.getTime() + 10 * 3600_000))).sent, 0, 'cedo demais');
+    const r = await runFollowUps(d, new Date(offerAt.getTime() + 21 * 3600_000));
+    assert.equal(r.sent, 1);
+    const t = ctx.whatsapp.sent.at(-1) as { kind: string; text: string };
+    assert.match(t.text, /^Oi, Cliente! Como está a Costela hoje\?/);
+    assert.match(t.text, /Para assinar: https:\/\/pagamento\.exemplo\/teste/);
+    assert.equal((await runFollowUps(d, new Date(offerAt.getTime() + 22 * 3600_000))).sent, 0, 'uma vez só');
+  });
+
+  test('lembrete: janela fechada ou cliente que já pagou não recebe', async () => {
+    const { customerId, contactId } = linkedCustomer(ctx.db, PHONE);
+    run(ctx.db, `UPDATE customers SET status = 'aguardando_pagamento' WHERE id = ?`, customerId);
+    const offerAt = new Date('2026-11-22T13:00:00Z');
+    run(ctx.db, 'UPDATE wa_contacts SET offer_sent_at = ?, last_inbound_at = ? WHERE id = ?', offerAt.toISOString(), offerAt.toISOString(), contactId);
+    const d = { db: ctx.db, services: ctx.services as never, config: loadConfig({}), queue: ctx.queue };
+    assert.equal((await runFollowUps(d, new Date(offerAt.getTime() + 30 * 3600_000))).sent, 0, 'janela de 24 h fechada');
+    run(ctx.db, 'UPDATE wa_contacts SET followup_sent_at = NULL, last_inbound_at = ? WHERE id = ?', new Date(offerAt.getTime() + 20 * 3600_000).toISOString(), contactId);
+    run(ctx.db, `UPDATE customers SET status = 'ativo' WHERE id = ?`, customerId);
+    assert.equal((await runFollowUps(d, new Date(offerAt.getTime() + 21 * 3600_000))).sent, 0, 'já assinou');
     assert.equal(ctx.whatsapp.sent.length, 0);
   });
 
