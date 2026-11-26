@@ -20,6 +20,7 @@ import {
   type Toxicity,
 } from '../../lib/api';
 import './minha-area.css';
+import { useConfig } from '../../lib/useAction';
 import { SemanaDiaADia } from './SemanaDiaADia';
 
 // ---------- tipos da API /api/me ----------
@@ -108,6 +109,27 @@ function maskWhatsapp(v: string) {
   if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
   if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
   return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+
+/**
+ * Sem o modelo de autenticação aprovado na Meta, o código só chega para quem falou com a
+ * Plantabem no WhatsApp nas últimas 24 h. Mandar um "oi" reabre essa janela.
+ */
+function CodigoNaoChegou() {
+  const config = useConfig();
+  const number = config?.whatsappNumber?.replace(/\D/g, '');
+  if (!number) return null;
+  const full = number.startsWith('55') ? number : `55${number}`;
+  const href = `https://wa.me/${full}?text=${encodeURIComponent('Oi! Quero entrar na minha área.')}`;
+  return (
+    <p className="dica">
+      Não chegou em 1 minuto? Mande um "oi" no{' '}
+      <a className="link" href={href} target="_blank" rel="noopener">
+        WhatsApp da Plantabem
+      </a>{' '}
+      e toque em "Mandar outro código".
+    </p>
+  );
 }
 
 // =====================================================================
@@ -360,6 +382,7 @@ function Login({ onDone, error }: { onDone: () => Promise<void>; error?: string 
                 Trocar número
               </button>
             </p>
+            <CodigoNaoChegou />
           </form>
         )}
 

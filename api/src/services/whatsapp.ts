@@ -30,6 +30,11 @@ export interface WhatsAppService {
   sendButtons(to: string, text: string, buttons: WaButton[]): Promise<SendResult>;
   /** Modelo aprovado pela Meta: o único jeito de escrever fora da janela de 24 h. */
   sendTemplate(to: string, name: string, params: string[], language?: string): Promise<SendResult>;
+  /**
+   * Modelo de "autenticação" da Meta: o código vai no texto e no botão "Copiar código"
+   * (a Meta exige os dois parâmetros; sem o do botão, o envio é recusado).
+   */
+  sendAuthCode(to: string, name: string, code: string, language?: string): Promise<SendResult>;
   markRead(waMessageId: string): Promise<void>;
   downloadMedia(mediaId: string): Promise<{ bytes: Uint8Array; mimeType: string }>;
 }
@@ -47,7 +52,8 @@ export function toWaNumber(digits: string): string {
 export type SentMessage =
   | { kind: 'text'; to: string; text: string }
   | { kind: 'buttons'; to: string; text: string; buttons: WaButton[] }
-  | { kind: 'template'; to: string; name: string; params: string[] };
+  | { kind: 'template'; to: string; name: string; params: string[] }
+  | { kind: 'auth'; to: string; name: string; code: string };
 
 export class NoopWhatsAppService implements WhatsAppService {
   /** O que teria sido enviado, em ordem (para os testes conferirem). */
@@ -81,6 +87,12 @@ export class NoopWhatsAppService implements WhatsAppService {
   async sendTemplate(to: string, name: string, params: string[]): Promise<SendResult> {
     this.sent.push({ kind: 'template', to, name, params });
     this.log(`modelo "${name}" para ${maskPhone(to)}`);
+    return { id: null };
+  }
+
+  async sendAuthCode(to: string, name: string, code: string): Promise<SendResult> {
+    this.sent.push({ kind: 'auth', to, name, code });
+    this.log(`modelo de autenticação "${name}" para ${maskPhone(to)}`);
     return { id: null };
   }
 
@@ -183,6 +195,20 @@ export class CloudApiWhatsAppService implements WhatsAppService {
         name,
         language: { code: language },
         components: params.length ? [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) }] : [],
+      },
+    });
+  }
+
+  sendAuthCode(to: string, name: string, code: string, language = 'pt_BR') {
+    return this.send(to, {
+      type: 'template',
+      template: {
+        name,
+        language: { code: language },
+        components: [
+          { type: 'body', parameters: [{ type: 'text', text: code }] },
+          { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: code }] },
+        ],
       },
     });
   }

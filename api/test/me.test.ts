@@ -11,10 +11,10 @@ import { FixedWeather, type WeatherService } from '../src/services/weather.ts';
 
 const ORIGIN = 'http://localhost:5173';
 
-function setup(weather?: WeatherService) {
+function setup(weather?: WeatherService, env: Record<string, string> = {}) {
   const db = openDb(':memory:');
   const whatsapp = new NoopWhatsAppService({ quiet: true });
-  const config = { ...loadConfig({}), dbPath: ':memory:', webOrigin: ORIGIN };
+  const config = { ...loadConfig(env), dbPath: ':memory:', webOrigin: ORIGIN };
   const app = createApp({
     db,
     config,
@@ -61,6 +61,7 @@ async function signup(ctx: Ctx, whatsapp: string, name = 'Maria Souza') {
 
 function lastCode(ctx: Ctx): string {
   const msg = ctx.whatsapp.sent.at(-1);
+  if (msg?.kind === 'auth') return msg.code;
   assert.ok(msg && msg.kind === 'text', 'esperava um texto com o código');
   const m = /(\d{6})/.exec(msg.text);
   assert.ok(m, 'o texto deveria ter 6 dígitos');
@@ -97,6 +98,17 @@ describe('área do cliente: login', () => {
     assert.equal(me.status, 200);
     assert.equal(me.json.user.name, 'Maria Souza');
     assert.equal(me.json.user.maxPlants, 5);
+  });
+
+  test('com o modelo de autenticação configurado, o código vai pelo modelo (texto e botão de copiar)', async () => {
+    const ctx = setup(undefined, { WHATSAPP_LOGIN_TEMPLATE: 'codigo_acesso' });
+    await signup(ctx, '(11) 98765-4321');
+    await req(ctx, 'POST', '/api/me/login/code', { whatsapp: '11987654321' });
+    const sent = ctx.whatsapp.sent.at(-1)!;
+    assert.equal(sent.kind, 'auth');
+    assert.ok(sent.kind === 'auth' && sent.name === 'codigo_acesso' && /^\d{6}$/.test(sent.code));
+    const cookie = await login(ctx, '11987654321');
+    assert.ok(cookie, 'o código do modelo abre a sessão');
   });
 
   test('o número com ou sem o nono dígito encontra o mesmo cadastro', async () => {

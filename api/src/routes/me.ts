@@ -161,7 +161,7 @@ export function meRoutes({ db, config, services }: Deps, limiter: MiddlewareHand
       // O número que a Meta já usa para este cliente (às vezes sem o nono dígito); senão, o do cadastro.
       const to = findWaContactByPhone(db, customer.whatsapp)?.phone ?? toWaNumber(customer.whatsapp);
       try {
-        if (config.loginTemplate) await services.whatsapp.sendTemplate(to, config.loginTemplate, [code]);
+        if (config.loginTemplate) await services.whatsapp.sendAuthCode(to, config.loginTemplate, code);
         else await services.whatsapp.sendText(to, `Plantabem: seu código de acesso é ${code}. Ele vale por 10 minutos. Não passe este código para ninguém.`);
       } catch (err) {
         console.error(`[minha-area] falha ao enviar código para ${maskPhone(to)}`, err);
