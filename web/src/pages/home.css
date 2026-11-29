@@ -49,8 +49,9 @@ main > section.hero {
 .destacavel__texto { font-size: 16px; line-height: 1.55; }
 .destacavel .btn-row { flex-direction: column; }
 .destacavel .btn { width: 100%; }
-.destacavel .btn--primary { background: var(--parede); color: var(--papel); }
-.destacavel .btn--primary:hover { background: var(--parede-escura); }
+/* Dentro de .chao--parede os botões primários viram brancos; aqui o destacável é papel, então fica verde (inclusive no hover). */
+.chao--parede .destacavel .btn--primary { background: var(--parede); color: var(--papel); }
+.chao--parede .destacavel .btn--primary:hover { background: var(--parede-escura); }
 .destacavel .btn--secondary { color: var(--tinta); box-shadow: inset 0 0 0 1.5px var(--tinta); }
 .destacavel__preco { font-size: 14px; line-height: 1.5; color: var(--passado-tinta); }
 .destacavel__preco strong { color: var(--tinta); font-weight: 800; }
