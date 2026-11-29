@@ -6,9 +6,8 @@ import { api, type Config } from './api';
  * em todo lugar (topo, hero e fechamento).
  *
  * Com o número oficial configurado na API (`WHATSAPP_NUMBER`), abre a conversa
- * com uma mensagem pronta; a origem vai no fim do texto para a API saber de
- * onde o contato veio. Sem número (antes da verificação da Meta), o teste grátis
- * ainda não existe, então a ação leva ao cadastro pelo site.
+ * com uma mensagem pronta. Sem número (antes da verificação da Meta), o teste
+ * grátis ainda não existe, então a ação leva ao cadastro pelo site.
  */
 export type Origem = 'topo' | 'hero' | 'fim';
 
@@ -36,10 +35,10 @@ export function useConfig() {
   return config;
 }
 
-export function whatsappLink(number: string, origem: Origem) {
+export function whatsappLink(number: string, _origem?: Origem) {
   const digits = number.replace(/\D/g, '');
   const full = digits.startsWith('55') ? digits : `55${digits}`;
-  const text = `Oi! Quero o teste grátis da Plantabem. (site-${origem})`;
+  const text = 'Oi! Quero o teste grátis da Plantabem.';
   return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
 }
 
