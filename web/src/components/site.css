@@ -127,6 +127,11 @@ footer.closing {
 .closing .btn--primary:hover { background: var(--papel-2); }
 .chao--parede .btn--secondary { color: var(--papel); box-shadow: inset 0 0 0 1.5px var(--papel); }
 .chao--parede .btn--secondary:hover { background: rgba(255, 255, 255, 0.1); }
+/* O botão do topo (e o do cupom do rodapé) ficam sobre papel: sempre verdes, também no hover. */
+header.nav .btn--primary,
+footer.closing .cupom .btn--primary { background: var(--parede); color: var(--papel); }
+header.nav .btn--primary:hover,
+footer.closing .cupom .btn--primary:hover { background: var(--parede-escura); color: var(--papel); }
 .btn--xl { --btn-h: 60px; font-size: 18px; padding: 0 32px; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 12px; }
 @media (max-width: 639px) {
