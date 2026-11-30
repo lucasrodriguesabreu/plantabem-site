@@ -2,8 +2,7 @@ import fs from 'node:fs';
 import { all, get, run, type DB } from '../db.ts';
 import { nowISO, todayISO } from '../lib/dates.ts';
 import { loadWeekPlan, weatherLine, weekPlanLines } from '../lib/weekPlan.ts';
-import { planPrice } from '../plans.ts';
-import type { Cycle, PlanId } from '../types.ts';
+import { PLAN_LIST, PLAN_TABLE, PLANS, planPrice, smallestPlanFor, type PlanId } from '../plans.ts';
 import { MAX_MEDIA_BYTES, mimeOf, resolveMedia, saveMedia } from '../lib/media.ts';
 import type { KeyedQueue } from '../lib/queue.ts';
 import type { Config } from '../config.ts';
@@ -217,31 +216,80 @@ export async function weekMessage(
   const title = plan.trial ? `*Os próximos ${plan.days.length} dias ${whose}* 🌿` : `*A semana ${whose}* 🌿`;
   const where = weatherLine(plan) ? `\n${weatherLine(plan)}` : '';
   const area = `O porquê de cada cuidado fica na sua área: ${deps.config.siteUrl}/minha-area`;
-  const offer = plan.trial ? `\n\n${await offerText(deps, contact.customerId)}` : '';
-  return { text: `${title}${where}\n\n${weekPlanLines(plan)}\n\n${area}${offer}`, offer: plan.trial };
-}
-
-/**
- * A oferta do teste e o link na mesma mensagem, quando o pagamento está ligado. Quem entrou pelo
- * WhatsApp está no Vaso mensal (R$ 19,90); quem escolheu outro plano no site vê o dele.
- */
-export async function offerText(deps: Pick<ConversationDeps, 'db' | 'services'>, customerId: number): Promise<string> {
-  const c = get<{ name: string; email: string | null; whatsapp: string; plan: PlanId; cycle: Cycle }>(
-    deps.db, 'SELECT name, email, whatsapp, plan, cycle FROM customers WHERE id = ?', customerId,
-  )!;
-  const amount = planPrice(c.plan, c.cycle);
-  const price = `R$ ${reais(amount)} ${c.cycle === 'anual' ? 'por ano' : 'por mês'}`;
-  const head = `A semana completa, dia a dia e ajustada ao clima, chega todo domingo para quem assina: ${price}, sem fidelidade.`;
-  let url = '';
-  try {
-    url = (await deps.services.payment.createCheckout({ customerId, name: c.name, email: c.email, whatsapp: c.whatsapp, plan: c.plan, cycle: c.cycle, amountCents: amount })).url;
-  } catch (err) {
-    console.error(`[pagamento] sem link para o cliente #${customerId}:`, err);
-  }
-  return url ? `${head}\nPara assinar: ${url}` : `${head} Quer assinar?`;
+  return { text: `${title}${where}\n\n${weekPlanLines(plan)}\n\n${area}`, offer: plan.trial };
 }
 
 const reais = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
+
+const PLAN_BUTTON_PREFIX = 'plano_';
+
+/**
+ * A oferta do teste: os três planos (mensais) com preço e limite de plantas, um botão por plano.
+ * `intro` abre a mensagem (ex.: o lembrete do dia seguinte).
+ */
+export function planOffer(intro?: string): { text: string; buttons: WaButton[] } {
+  const lines = PLAN_LIST.map((pl) => `• *${pl.name}*: R$ ${reais(pl.prices.mensal)} por mês, cadastra até ${pl.maxPlants} plantas`);
+  const head = 'A semana completa, dia a dia e ajustada ao clima, chega todo domingo para quem assina, sem fidelidade. Escolha o seu plano:';
+  return {
+    text: [intro, head, lines.join('\n')].filter(Boolean).join('\n\n'),
+    buttons: PLAN_LIST.map((pl) => ({ id: `${PLAN_BUTTON_PREFIX}${pl.id}`, title: `${pl.name} · R$ ${reais(pl.prices.mensal)}` })),
+  };
+}
+
+function planFromPayload(payload: string | null): PlanId | null {
+  if (!payload?.startsWith(PLAN_BUTTON_PREFIX)) return null;
+  const id = payload.slice(PLAN_BUTTON_PREFIX.length);
+  return (PLANS as readonly string[]).includes(id) ? (id as PlanId) : null;
+}
+
+/**
+ * Toque num botão de plano: grava o plano (mensal) e responde com o link de pagamento, sem a IA.
+ * Devolve false quando não se aplica (sem cadastro ou já assinante): aí a conversa segue com a IA.
+ */
+async function answerPlanChoice(deps: ConversationDeps, contactId: number, planId: PlanId): Promise<boolean> {
+  const { db, services } = deps;
+  const contact = loadContact(db, contactId);
+  if (!contact.customerId) return false;
+  const customer = get<{ name: string; email: string | null; whatsapp: string; status: string }>(
+    db, 'SELECT name, email, whatsapp, status FROM customers WHERE id = ?', contact.customerId,
+  );
+  if (customer?.status !== 'aguardando_pagamento') return false;
+
+  const plan = PLAN_TABLE[planId];
+  const plants = get<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM plants WHERE customer_id = ?', contact.customerId)!.n;
+  if (plants > plan.maxPlants) {
+    const next = smallestPlanFor(plants);
+    if (!next) return false;
+    const text =
+      `O plano ${plan.name} cadastra até ${plan.maxPlants} plantas e você já tem ${plants}. ` +
+      `O plano ${next.name} (R$ ${reais(next.prices.mensal)} por mês, até ${next.maxPlants} plantas) serve para você.`;
+    await sendAndRecord(deps, contactId, { text }, 'ia');
+    return true;
+  }
+
+  const amount = planPrice(planId, 'mensal');
+  run(db, 'UPDATE customers SET plan = ?, cycle = ?, updated_at = ? WHERE id = ?', planId, 'mensal', nowISO(), contact.customerId);
+  run(db, `UPDATE wa_contacts SET stage = 'cadastro' WHERE id = ?`, contactId);
+  let url = '';
+  try {
+    url = (
+      await services.payment.createCheckout({
+        customerId: contact.customerId, name: customer.name, email: customer.email, whatsapp: customer.whatsapp,
+        plan: planId, cycle: 'mensal', amountCents: amount,
+      })
+    ).url;
+  } catch (err) {
+    console.error(`[pagamento] sem link para o cliente #${contact.customerId}:`, err);
+  }
+  const head = `Plano ${plan.name}: R$ ${reais(amount)} por mês, cadastra até ${plan.maxPlants} plantas, sem fidelidade.`;
+  if (url) {
+    await sendAndRecord(deps, contactId, { text: `${head}\nPara assinar: ${url}` }, 'ia');
+  } else {
+    run(db, `UPDATE wa_contacts SET needs_human = 1, handoff_reason = COALESCE(handoff_reason, 'link de pagamento indisponível') WHERE id = ?`, contactId);
+    await sendAndRecord(deps, contactId, { text: `${head}\nO link de pagamento não saiu agora. Já avisei a equipe, e uma das sócias envia por aqui.` }, 'ia');
+  }
+  return true;
+}
 
 async function processMessage(deps: ConversationDeps, messageId: number): Promise<void> {
   const { db, services, config } = deps;
@@ -282,6 +330,10 @@ async function processMessage(deps: ConversationDeps, messageId: number): Promis
         return;
       }
     }
+
+    // Botão de plano da oferta: o servidor responde com o link, sem gastar a IA.
+    const chosenPlan = msg.type === 'interactive' ? planFromPayload(msg.payload) : null;
+    if (chosenPlan && (await answerPlanChoice(deps, contact.id, chosenPlan))) return;
 
     // Foto: baixa da Meta e guarda em disco (só depois do aceite).
     let mediaPath = msg.mediaPath;
@@ -359,7 +411,10 @@ async function processMessage(deps: ConversationDeps, messageId: number): Promis
       const week = await weekMessage(deps, contact.id, [...routineChanged]);
       if (week) {
         const sent = await sendAndRecord(deps, contact.id, { text: week.text }, 'ia');
-        if (sent.ok && week.offer) run(db, 'UPDATE wa_contacts SET offer_sent_at = COALESCE(offer_sent_at, ?) WHERE id = ?', nowISO(), contact.id);
+        if (sent.ok && week.offer) {
+          const offered = await sendAndRecord(deps, contact.id, planOffer(), 'ia');
+          if (offered.ok) run(db, 'UPDATE wa_contacts SET offer_sent_at = COALESCE(offer_sent_at, ?) WHERE id = ?', nowISO(), contact.id);
+        }
       }
     }
     if (result.refused) {

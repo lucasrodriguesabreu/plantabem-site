@@ -333,14 +333,21 @@ describe('conversa com a IA (Claude falso)', () => {
 
     // Logo depois da resposta da IA, o sistema manda os próximos dias, sempre no mesmo formato.
     // No teste grátis são só 3 dias; a semana completa é o que se assina.
-    const week = whatsapp.sent.at(-1) as { kind: string; text: string };
+    const week = whatsapp.sent.at(-2) as { kind: string; text: string };
     assert.equal(week.kind, 'text');
     assert.match(week.text, /^\*Os próximos 3 dias da Costela da sala\* 🌿/);
     assert.equal(week.text.match(/^\*(Domingo|Segunda|Terça|Quarta|Quinta|Sexta|Sábado)/gm)?.length, 3, 'um dia por linha');
     assert.match(week.text, /: regar se a terra estiver seca \(até a água sair pelo furo do vaso\)/);
     assert.match(week.text, /: nada a fazer/);
     assert.match(week.text, /https:\/\/plantabem\.exemplo\/minha-area/);
-    assert.match(week.text, /chega todo domingo para quem assina: R\$ 19,90 por mês, sem fidelidade\.\nPara assinar: https:\/\/pagamento\.exemplo\/teste$/, 'oferta e link na mesma mensagem');
+    assert.doesNotMatch(week.text, /para quem assina/, 'a oferta vai em mensagem separada, com botões');
+    const offer = whatsapp.sent.at(-1) as { kind: string; text: string; buttons: { id: string; title: string }[] };
+    assert.equal(offer.kind, 'buttons');
+    assert.match(offer.text, /\*Vaso\*: R\$ 19,90 por mês, cadastra até 5 plantas/);
+    assert.match(offer.text, /\*Varanda\*: R\$ 34,90 por mês, cadastra até 15 plantas/);
+    assert.match(offer.text, /\*Jardim\*: R\$ 59,90 por mês, cadastra até 40 plantas/);
+    assert.deepEqual(offer.buttons.map((b) => b.id), ['plano_vaso', 'plano_varanda', 'plano_jardim']);
+    assert.ok(offer.buttons.every((b) => b.title.length <= 20), 'título de botão: até 20 caracteres');
     assert.ok(get<{ at: string | null }>(db, 'SELECT offer_sent_at AS at FROM wa_contacts')!.at, 'oferta registrada no funil');
 
     const plant = get<{ id: number; location: string; health: string }>(db, 'SELECT id, location, health FROM plants')!;
@@ -367,7 +374,7 @@ describe('conversa com a IA (Claude falso)', () => {
     assert.deepEqual({ ...chosen }, { plan: 'varanda', cycle: 'anual' });
 
     // Respostas da IA gravadas e enviadas; custo registrado por chamada.
-    assert.equal(count(db, `SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'out' AND author = 'ia'`), 6);
+    assert.equal(count(db, `SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'out' AND author = 'ia'`), 7);
     assert.equal(count(db, 'SELECT COUNT(*) AS n FROM ai_runs'), 4);
     assert.equal(count(db, `SELECT COUNT(*) AS n FROM wa_messages WHERE direction = 'in' AND processed_at IS NULL`), 0);
     assert.equal(whatsapp.read.length, 5, 'mensagens marcadas como lidas');
@@ -403,6 +410,21 @@ describe('conversa com a IA (Claude falso)', () => {
     assert.match(week, /• Jiboia: regar se a terra estiver seca/);
     assert.match(week, /Não consegui a previsão do tempo de São Paulo agora/);
     assert.doesNotMatch(week, /Quer assinar/, 'assinante não recebe oferta');
+  });
+
+  test('toque num botão de plano grava o plano e manda o link, sem chamar a IA', async () => {
+    const { customerId } = linkedCustomer(ctx.db, PHONE);
+    addPlant(ctx.db, customerId, 'Costela');
+    run(ctx.db, `UPDATE customers SET status = 'aguardando_pagamento' WHERE id = ?`, customerId);
+    const before = ctx.whatsapp.sent.length;
+    await send(ctx, msg.button('plano_varanda', 'Varanda · R$ 34,90'));
+    const out = ctx.whatsapp.sent.slice(before) as { kind: string; text: string }[];
+    assert.equal(out.length, 1);
+    assert.match(out[0]!.text, /^Plano Varanda: R\$ 34,90 por mês, cadastra até 15 plantas, sem fidelidade\.\nPara assinar: https:\/\/pagamento\.exemplo\/teste$/);
+    const c = get<{ plan: string; cycle: string }>(ctx.db, 'SELECT plan, cycle FROM customers WHERE id = ?', customerId)!;
+    assert.deepEqual({ ...c }, { plan: 'varanda', cycle: 'mensal' });
+    assert.equal(ctx.assistant.turns.length, 0, 'a IA não foi chamada');
+    assert.equal(count(ctx.db, 'SELECT COUNT(*) AS n FROM ai_runs'), 0);
   });
 
   test('o servidor garante a ordem do teste grátis', async () => {
@@ -903,9 +925,10 @@ describe('cuidados e avisos da semana', () => {
     assert.equal((await runFollowUps(d, new Date(offerAt.getTime() + 10 * 3600_000))).sent, 0, 'cedo demais');
     const r = await runFollowUps(d, new Date(offerAt.getTime() + 21 * 3600_000));
     assert.equal(r.sent, 1);
-    const t = ctx.whatsapp.sent.at(-1) as { kind: string; text: string };
+    const t = ctx.whatsapp.sent.at(-1) as { kind: string; text: string; buttons: { id: string }[] };
+    assert.equal(t.kind, 'buttons');
     assert.match(t.text, /^Oi, Cliente! Como está a Costela hoje\?/);
-    assert.match(t.text, /Para assinar: https:\/\/pagamento\.exemplo\/teste/);
+    assert.deepEqual(t.buttons.map((b) => b.id), ['plano_vaso', 'plano_varanda', 'plano_jardim']);
     assert.equal((await runFollowUps(d, new Date(offerAt.getTime() + 22 * 3600_000))).sent, 0, 'uma vez só');
   });
 

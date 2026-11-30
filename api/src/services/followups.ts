@@ -1,6 +1,6 @@
 import { all, run } from '../db.ts';
 import { nowISO } from '../lib/dates.ts';
-import { offerText, sendAndRecord, type ConversationDeps } from './conversation.ts';
+import { planOffer, sendAndRecord, type ConversationDeps } from './conversation.ts';
 
 /**
  * Lembrete do teste grátis: cerca de 20 h depois da oferta, ainda dentro da janela de 24 h da
@@ -37,10 +37,8 @@ export async function runFollowUps(deps: ConversationDeps, now: Date = new Date(
     }
     const first = r.name.trim().split(/\s+/)[0] || 'tudo bem';
     const plant = r.plant ? `a ${r.plant}` : 'sua planta';
-    const text =
-      `Oi, ${first}! Como está ${plant} hoje? 🌿 Antes de regar, toque a terra com o dedo: se ainda estiver úmida, espere mais um dia.\n\n` +
-      (await offerText(deps, r.customerId));
-    const sent = await sendAndRecord(deps, r.contactId, { text }, 'ia');
+    const intro = `Oi, ${first}! Como está ${plant} hoje? 🌿 Antes de regar, toque a terra com o dedo: se ainda estiver úmida, espere mais um dia.`;
+    const sent = await sendAndRecord(deps, r.contactId, planOffer(intro), 'ia');
     if (sent.ok) {
       run(db, 'UPDATE wa_contacts SET followup_sent_at = ? WHERE id = ?', nowISO(), r.contactId);
       result.sent++;
