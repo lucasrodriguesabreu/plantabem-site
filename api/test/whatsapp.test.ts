@@ -427,6 +427,19 @@ describe('conversa com a IA (Claude falso)', () => {
     assert.equal(count(ctx.db, 'SELECT COUNT(*) AS n FROM ai_runs'), 0);
   });
 
+  test('o cliente pode trocar o nome sugerido da planta', async () => {
+    const { customerId, contactId } = linkedCustomer(ctx.db, '5511933333333');
+    const plantId = addPlant(ctx.db, customerId, 'Costela');
+    const tools = createToolExecutor({ db: ctx.db, payment: ctx.services.payment, contactId, inbound: null });
+    const ok = await tools('renomear_planta', { planta_id: plantId, apelido: '  Rosinha  ' });
+    assert.ok(ok.ok, ok.content);
+    assert.equal(JSON.parse(ok.content).apelido_anterior, 'Costela');
+    assert.equal(get<{ n: string }>(ctx.db, 'SELECT nickname AS n FROM plants WHERE id = ?', plantId)!.n, 'Rosinha');
+    const empty = await tools('renomear_planta', { planta_id: plantId, apelido: '   ' });
+    assert.equal(empty.ok, false, 'nome vazio é recusado');
+    assert.equal(get<{ n: string }>(ctx.db, 'SELECT nickname AS n FROM plants WHERE id = ?', plantId)!.n, 'Rosinha');
+  });
+
   test('o servidor garante a ordem do teste grátis', async () => {
     await consented(ctx);
     const contactId = contactOf(ctx.db)!.id;
@@ -507,6 +520,7 @@ describe('conversa com a IA (Claude falso)', () => {
     for (const [name, input] of [
       ['ficha_planta', { planta_id: plantB }],
       ['marcar_feito', { planta_id: plantB, cuidado: 'rega', observacao: null }],
+      ['renomear_planta', { planta_id: plantB, apelido: 'Minha agora' }],
       ['registrar_diagnostico', { planta_id: plantB, estado: 'bem', toxicidade: 'segura', titulo: 't', orientacao: 'o' }],
     ] as const) {
       const r = await tools(name, input);

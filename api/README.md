@@ -105,7 +105,7 @@ Cliente ──► Meta ──► POST /api/webhooks/whatsapp (HMAC verificado, g
   base64, loop de ferramentas escrito à mão (máx. 8 rodadas) com ferramentas em
   modo `strict`. As ferramentas recebem o contato do servidor, nunca do modelo.
   Ferramentas: `ver_contexto`, `registrar_consentimento`, `cadastrar_cliente`,
-  `cadastrar_planta` (respeita o limite do plano), `ficha_planta`,
+  `cadastrar_planta` (respeita o limite do plano), `ficha_planta`, `renomear_planta`,
   `registrar_diagnostico` (um grátis para quem não assina; "em análise" nunca vira
   "segura"), `definir_cuidados` (rotina de rega, adubação e revisão, que alimenta o
   aviso semanal), `pausar_avisos`, `marcar_feito`, `semana`, `link_pagamento`,

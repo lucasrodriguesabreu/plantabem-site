@@ -78,6 +78,10 @@ const S = {
       .describe('true quando esta planta é a do diagnóstico grátis já feito: copia o diagnóstico e as fotos dele para a ficha.'),
   }),
   ficha_planta: z.strictObject({ planta_id: z.number().int() }),
+  renomear_planta: z.strictObject({
+    planta_id: z.number().int(),
+    apelido: z.string().describe('O novo nome, exatamente como o cliente pediu (até 60 caracteres), ex.: "Rosinha".'),
+  }),
   registrar_diagnostico: z.strictObject({
     planta_id: z
       .number()
@@ -135,6 +139,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   cadastrar_planta:
     'Etapa "planta": cadastra a planta na ficha, depois de ter apelido, lugar, luz, ambiente, vaso e a foto. No teste grátis cabe 1 planta; assinantes respeitam o limite do plano.',
   ficha_planta: 'Lê a ficha de uma planta do cliente: dados, fotos, histórico de registros e próximos cuidados.',
+  renomear_planta:
+    'Troca o nome (apelido) de uma planta já cadastrada, quando o cliente pedir para chamar de outro nome. Use o nome que ele escolheu, sem mudar.',
   registrar_diagnostico:
     'Grava um diagnóstico no histórico da planta (planta_id). No teste grátis, é o diagnóstico da planta cadastrada, com a foto desta mensagem, e só vale uma vez.',
   definir_cuidados:
@@ -540,6 +546,15 @@ const handlers: Handlers = {
       input.planta_id,
     ).map((r) => ({ ...r }));
     return { planta: { ...plant }, fotos: { total: photos.n, ultima: photos.last }, historico: records, lembretes: reminders };
+  },
+
+  renomear_planta: (ctx, input) => {
+    const { db } = ctx;
+    const customer = requireCustomer(db, loadContact(db, ctx.contactId));
+    const plant = ownedPlant(db, customer.id, input.planta_id);
+    const nickname = need(clip(input.apelido, 60), 'Apelido');
+    run(db, 'UPDATE plants SET nickname = ?, updated_at = ? WHERE id = ?', nickname, nowISO(), plant.id);
+    return { ok: true, apelido_anterior: plant.nickname, apelido: nickname };
   },
 
   registrar_diagnostico: (ctx, input) => {
