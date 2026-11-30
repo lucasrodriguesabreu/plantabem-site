@@ -2,10 +2,11 @@ import { Hono } from 'hono';
 import type { Config } from '../config.ts';
 import type { DB } from '../db.ts';
 import { HttpError } from '../lib/errors.ts';
+import { adoptExternalPayment, adoptExternalSubscription, EXTERNAL_CUSTOMER_ID } from '../lib/externalPayments.ts';
 import { notifyIfApproved } from '../lib/notify.ts';
 import { getByMpId, updateStatusFromMp } from '../lib/paymentsStore.ts';
 import { processAuthorizedPayment } from '../lib/subscriptionCharges.ts';
-import { updateSubscriptionFromMp } from '../lib/subscriptionsStore.ts';
+import { getSubscriptionByMpId, updateSubscriptionFromMp } from '../lib/subscriptionsStore.ts';
 import { MercadoPagoApiError, MercadoPagoClient } from '../services/mercadopago.ts';
 
 /**
@@ -50,7 +51,14 @@ export function webhookRoutes({ db, config, mp }: WebhookDeps) {
 
     if (type === 'subscription_preapproval') {
       try {
-        await updateSubscriptionFromMp(db, await mp.getSubscription(dataId));
+        const preapproval = await mp.getSubscription(dataId);
+        if (await getSubscriptionByMpId(db, dataId)) {
+          await updateSubscriptionFromMp(db, preapproval);
+        } else {
+          // Assinatura que não criamos por aqui (ex.: configurada direto em "Planos de assinatura"
+          // no painel do Mercado Pago): adota agora, já com o status atual dela.
+          await adoptExternalSubscription(db, preapproval);
+        }
       } catch (err) {
         return c.json(mpFetchFailed(err, `a assinatura ${dataId}`));
       }
@@ -78,8 +86,20 @@ export function webhookRoutes({ db, config, mp }: WebhookDeps) {
 
     const local = await getByMpId(db, String(mpPayment.id));
     if (!local) {
-      // Pagamento que não criamos por aqui (ex.: teste manual no painel do Mercado Pago). Ignora.
-      console.info(`[webhook] pagamento ${mpPayment.id} desconhecido, ignorado.`);
+      // Pagamento que não criamos por aqui (ex.: teste manual no painel do Mercado Pago, ou uma
+      // cobrança recorrente de assinatura externa). Grava mesmo assim, para não ficar de fora do extrato.
+      console.info(`[webhook] pagamento ${mpPayment.id} desconhecido, adotando no extrato.`);
+      try {
+        await adoptExternalPayment(db, mpPayment);
+      } catch (err) {
+        // Duas notificações do mesmo pagamento chegaram juntas: a outra já inseriu.
+        if ((err as { code?: string }).code !== 'ER_DUP_ENTRY') throw err;
+      }
+      const adopted = await getByMpId(db, String(mpPayment.id));
+      // Sem cliente nosso vinculado: não há quem ativar na API principal.
+      if (mpPayment.status === 'approved' && adopted && adopted.customerId !== EXTERNAL_CUSTOMER_ID) {
+        await notifyIfApproved(db, config, String(mpPayment.id));
+      }
       return c.json({ ok: true });
     }
 

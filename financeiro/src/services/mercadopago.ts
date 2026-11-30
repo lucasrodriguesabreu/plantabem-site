@@ -34,6 +34,8 @@ export interface MpPayment {
   payment_type_id: string;
   transaction_amount: number;
   installments: number;
+  /** Descrição livre do pagamento. Usada para adivinhar plano/ciclo quando ele não veio do nosso checkout. */
+  description?: string;
   external_reference?: string | null;
   payer?: { email?: string };
   metadata?: Record<string, unknown>;
@@ -76,6 +78,9 @@ export interface CreateCardPaymentInput {
 export interface MpPreapproval {
   id: string;
   status: string;
+  /** Texto livre definido na criação (ex.: "Assinatura Plantabem — plano Vaso (mensal)"). Usado
+   *  para adivinhar plano/ciclo quando a assinatura não foi criada pelo nosso checkout. */
+  reason?: string;
   external_reference?: string | null;
   payer_email?: string;
   next_payment_date?: string | null;

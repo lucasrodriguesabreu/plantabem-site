@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Config } from '../config.ts';
 import type { DB } from '../db.ts';
 import { parseQuery } from '../lib/errors.ts';
+import { adoptExternalPayment } from '../lib/externalPayments.ts';
 import { insertPayment, listPayments, updateStatusFromMp } from '../lib/paymentsStore.ts';
 import { syncSubscription } from '../lib/subscriptionCharges.ts';
 import { listOpenSubscriptions } from '../lib/subscriptionsStore.ts';
@@ -92,23 +93,27 @@ export function paymentsRoutes({ db, config, mp }: PaymentsDeps) {
   return app;
 }
 
-/** Grava (ou atualiza) um pagamento vindo da busca — só os que têm os metadados que a gente manda. */
+/** Grava (ou atualiza) um pagamento vindo da busca. Com os metadados que o nosso checkout manda,
+ *  usa eles; sem eles (ex.: teste manual no painel do Mercado Pago), adota mesmo assim, para o
+ *  extrato não ficar incompleto. */
 async function upsertFromSearch(db: DB, mpPayment: MpPayment): Promise<number> {
+  const existing = await updateStatusFromMp(db, mpPayment);
+  if (existing) return 0; // já existia: só atualizamos o status, não conta como "novo"
+
   const meta = mpPayment.metadata ?? {};
   const plan = meta.plan;
   const cycle = meta.cycle;
   const customerId = Number(meta.customer_id ?? mpPayment.external_reference);
-  if (!isPlanId(plan) || !isCycle(cycle) || !Number.isInteger(customerId) || customerId <= 0) return 0;
-
-  const existing = await updateStatusFromMp(db, mpPayment);
-  if (existing) return 0; // já existia: só atualizamos o status, não conta como "novo"
-
-  await insertPayment(db, mpPayment, {
-    customerId,
-    whatsapp: typeof meta.whatsapp === 'string' && /^\d{10,13}$/.test(meta.whatsapp) ? meta.whatsapp : null,
-    plan,
-    cycle,
-    amountCents: Math.round(mpPayment.transaction_amount * 100),
-  });
+  if (isPlanId(plan) && isCycle(cycle) && Number.isInteger(customerId) && customerId > 0) {
+    await insertPayment(db, mpPayment, {
+      customerId,
+      whatsapp: typeof meta.whatsapp === 'string' && /^\d{10,13}$/.test(meta.whatsapp) ? meta.whatsapp : null,
+      plan,
+      cycle,
+      amountCents: Math.round(mpPayment.transaction_amount * 100),
+    });
+  } else {
+    await adoptExternalPayment(db, mpPayment);
+  }
   return 1;
 }

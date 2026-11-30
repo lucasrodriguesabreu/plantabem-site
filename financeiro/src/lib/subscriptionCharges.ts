@@ -1,6 +1,7 @@
 import type { Config } from '../config.ts';
 import type { DB } from '../db.ts';
-import type { MpAuthorizedPayment, MercadoPagoClient } from '../services/mercadopago.ts';
+import { MercadoPagoApiError, type MpAuthorizedPayment, type MercadoPagoClient } from '../services/mercadopago.ts';
+import { adoptExternalSubscription, EXTERNAL_CUSTOMER_ID } from './externalPayments.ts';
 import { notifyIfApproved } from './notify.ts';
 import { getByMpId, insertPayment, updateStatusFromMp } from './paymentsStore.ts';
 import { getSubscriptionByMpId, updateSubscriptionFromMp, type SubscriptionRow } from './subscriptionsStore.ts';
@@ -22,8 +23,20 @@ export async function processAuthorizedPayment(
   // Cobrança ainda agendada, sem tentativa de pagamento: o Mercado Pago avisa de novo quando houver.
   if (!preapprovalId || paymentId === undefined || paymentId === null) return 'ignorado';
 
-  const sub = await getSubscriptionByMpId(db, preapprovalId);
-  if (!sub) return 'ignorado'; // assinatura que não criamos por aqui
+  let sub = await getSubscriptionByMpId(db, preapprovalId);
+  if (!sub) {
+    // Assinatura que não criamos por aqui (ex.: configurada direto em "Planos de assinatura" no
+    // painel do Mercado Pago). Adota agora, para que esta e as próximas cobranças não se percam.
+    let preapproval;
+    try {
+      preapproval = await mp.getSubscription(preapprovalId);
+    } catch (err) {
+      if (err instanceof MercadoPagoApiError && err.status === 404) return 'ignorado'; // assinatura não existe (ex.: notificação de teste)
+      throw err;
+    }
+    sub = await adoptExternalSubscription(db, preapproval);
+    if (!sub) return 'ignorado';
+  }
 
   const mpPayment = await mp.getPayment(String(paymentId));
   const id = String(mpPayment.id);
@@ -45,7 +58,8 @@ export async function processAuthorizedPayment(
       await updateStatusFromMp(db, mpPayment);
     }
   }
-  if (mpPayment.status === 'approved') await notifyIfApproved(db, config, id);
+  // Assinatura externa, sem cliente nosso vinculado: não há quem ativar na API principal.
+  if (mpPayment.status === 'approved' && sub.customerId !== EXTERNAL_CUSTOMER_ID) await notifyIfApproved(db, config, id);
   return 'registrado';
 }
 
