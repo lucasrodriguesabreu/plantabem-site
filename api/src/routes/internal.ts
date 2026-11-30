@@ -49,7 +49,13 @@ export function internalRoutes(deps: ConversationDeps) {
     if (!customer) throw new HttpError(404, 'cliente_nao_encontrado', 'Cliente não encontrado.');
     activateOrRenewCustomer(db, input.customerId);
     console.info(`[pagamento] cliente #${input.customerId} ativado/renovado (Mercado Pago, pagamento ${input.mpPaymentId})`);
-    return c.json({ ok: true });
+    // O financeiro grava estes dois dados junto do pagamento (vencimento do plano e WhatsApp).
+    const after = get<{ renewalDate: string | null; whatsapp: string }>(
+      db,
+      'SELECT renewal_date AS renewalDate, whatsapp FROM customers WHERE id = ?',
+      input.customerId,
+    )!;
+    return c.json({ ok: true, renewalDate: after.renewalDate, whatsapp: after.whatsapp });
   });
 
   /** Aviso semanal: o cron da hospedagem chama de hora em hora; cada cliente recebe uma vez por semana. */

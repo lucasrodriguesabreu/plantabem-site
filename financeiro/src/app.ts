@@ -7,6 +7,7 @@ import { errorBody, HttpError, onError } from './lib/errors.ts';
 import { rateLimit } from './lib/rateLimit.ts';
 import { authRoutes } from './routes/auth.ts';
 import { checkoutRoutes } from './routes/checkout.ts';
+import { internalRoutes } from './routes/internal.ts';
 import { paymentsRoutes } from './routes/payments.ts';
 import { webhookRoutes } from './routes/webhook.ts';
 import { MercadoPagoClient } from './services/mercadopago.ts';
@@ -47,6 +48,8 @@ export function createApp({ db, config, limits }: AppOptions) {
   // Autenticado pela assinatura do Mercado Pago, não pela sessão do admin.
   app.route('/', webhookRoutes({ db, config, mp }));
   app.route('/', checkoutRoutes({ db, config, mp }));
+  // Chamado pela API principal, autenticado por x-internal-key.
+  app.route('/', internalRoutes({ db, config, mp }));
   app.route('/api/auth', authRoutes(db, config, loginLimiter));
   app.route('/', paymentsRoutes({ db, config, mp }));
 

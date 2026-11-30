@@ -49,7 +49,44 @@ export const MIGRATIONS: string[][] = [
       KEY idx_admin_sessions_expires (expires_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   ],
+  [
+    // `whatsapp`: número do cliente (só dígitos, DDD + número) para cruzar com a base da API.
+    // `plan_expires_at`: até quando o plano vale depois deste pagamento (data AAAA-MM-DD, igual ao
+    // `renewal_date` da API, que devolve o valor ao confirmar o pagamento). Vazio enquanto não aprovado.
+    // `subscription_id`: id da assinatura recorrente (`subscriptions.mp_preapproval_id`); vazio = pagamento único.
+    `ALTER TABLE payments ADD COLUMN whatsapp VARCHAR(20) NULL AFTER customer_id`,
+    `ALTER TABLE payments ADD COLUMN plan_expires_at VARCHAR(40) NULL AFTER date_approved`,
+    `ALTER TABLE payments ADD COLUMN subscription_id VARCHAR(64) NULL AFTER plan_expires_at`,
+    `ALTER TABLE payments ADD KEY idx_payments_whatsapp (whatsapp)`,
+    `ALTER TABLE payments ADD KEY idx_payments_expires (plan_expires_at)`,
+    `ALTER TABLE payments ADD KEY idx_payments_subscription (subscription_id)`,
+    // Cobrança recorrente no cartão (assinatura do Mercado Pago): uma linha por assinatura;
+    // cada cobrança mensal/anual vira uma linha em `payments`.
+    `CREATE TABLE IF NOT EXISTS subscriptions (
+      id                 INT AUTO_INCREMENT PRIMARY KEY,
+      customer_id        INT NOT NULL,
+      whatsapp           VARCHAR(20) NULL,
+      mp_preapproval_id  VARCHAR(64) NOT NULL,
+      status             VARCHAR(40) NOT NULL,
+      plan               VARCHAR(20) NOT NULL,
+      cycle              VARCHAR(10) NOT NULL,
+      amount_cents       INT NOT NULL DEFAULT 0,
+      payer_email        VARCHAR(200) NULL,
+      next_payment_date  VARCHAR(40) NULL,
+      plan_expires_at    VARCHAR(40) NULL,
+      cancelled_at       VARCHAR(40) NULL,
+      created_at         VARCHAR(40) NOT NULL,
+      updated_at         VARCHAR(40) NOT NULL,
+      UNIQUE KEY uq_subscriptions_mp (mp_preapproval_id),
+      KEY idx_subscriptions_customer (customer_id),
+      KEY idx_subscriptions_status (status),
+      KEY idx_subscriptions_whatsapp (whatsapp)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  ],
 ];
+
+/** Erros de "já existe" (coluna/índice/tabela): o DDL do MySQL não é transacional, então uma migração interrompida pode ser retomada. */
+const ALREADY_EXISTS = new Set(['ER_DUP_FIELDNAME', 'ER_DUP_KEYNAME', 'ER_TABLE_EXISTS_ERROR']);
 
 export async function openDb(opts: MysqlOptions): Promise<DB> {
   const pool = mysql.createPool({
@@ -73,7 +110,13 @@ async function migrate(db: DB): Promise<void> {
   const [rows] = await db.query<RowDataPacket[]>('SELECT MAX(version) AS v FROM schema_migrations');
   const applied = (rows[0]?.v as number | null) ?? -1;
   for (let v = applied + 1; v < MIGRATIONS.length; v++) {
-    for (const stmt of MIGRATIONS[v]!) await db.query(stmt);
+    for (const stmt of MIGRATIONS[v]!) {
+      try {
+        await db.query(stmt);
+      } catch (err) {
+        if (!ALREADY_EXISTS.has((err as { code?: string }).code ?? '')) throw err;
+      }
+    }
     await db.query('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)', [v, new Date().toISOString()]);
   }
 }

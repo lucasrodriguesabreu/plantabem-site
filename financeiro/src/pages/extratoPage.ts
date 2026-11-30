@@ -22,7 +22,7 @@ export function renderExtratoPage(): string {
           </select>
         </div>
         <div>
-          <label for="f-q">Cliente, e-mail ou id do pagamento</label>
+          <label for="f-q">Cliente, WhatsApp, e-mail ou id do pagamento</label>
           <input id="f-q" type="text" placeholder="ex.: 123">
         </div>
       </div>
@@ -36,9 +36,9 @@ export function renderExtratoPage(): string {
     <div class="caixa" style="overflow-x:auto">
       <table>
         <thead>
-          <tr><th>Data</th><th>Cliente</th><th>Plano</th><th>Valor</th><th>Método</th><th>Status</th><th>Pagamento</th></tr>
+          <tr><th>Data</th><th>Cliente</th><th>Plano</th><th>Plano vence em</th><th>Valor</th><th>Método</th><th>Status</th><th>Pagamento</th></tr>
         </thead>
-        <tbody id="linhas"><tr><td colspan="7">Carregando…</td></tr></tbody>
+        <tbody id="linhas"><tr><td colspan="8">Carregando…</td></tr></tbody>
       </table>
       <div class="campo-linha" style="margin-top:14px">
         <button class="btn btn--linha" id="anterior" type="button">← Anteriores</button>
@@ -61,6 +61,18 @@ export function renderExtratoPage(): string {
         return d.innerHTML;
       }
       function reais(cents) { return 'R$ ' + (cents / 100).toFixed(2).replace('.', ','); }
+      function dia(iso) {
+        if (!iso) return '—';
+        var m = /^([0-9]{4})-([0-9]{2})-([0-9]{2})/.exec(iso);
+        return m ? m[3] + '/' + m[2] + '/' + m[1] : '—';
+      }
+      function fone(d) {
+        if (!d) return '';
+        var s = String(d).replace(/[^0-9]/g, '');
+        if (s.length === 11) return '(' + s.slice(0, 2) + ') ' + s.slice(2, 7) + '-' + s.slice(7);
+        if (s.length === 10) return '(' + s.slice(0, 2) + ') ' + s.slice(2, 6) + '-' + s.slice(6);
+        return s;
+      }
       function dataHora(iso) {
         if (!iso) return '—';
         var d = new Date(iso);
@@ -73,19 +85,22 @@ export function renderExtratoPage(): string {
         var q = document.getElementById('f-q').value.trim();
         if (status) qs.set('status', status);
         if (q) qs.set('q', q);
-        document.getElementById('linhas').innerHTML = '<tr><td colspan="7">Carregando…</td></tr>';
+        document.getElementById('linhas').innerHTML = '<tr><td colspan="8">Carregando…</td></tr>';
         fetch('/api/payments?' + qs.toString()).then(function (res) {
           if (res.status === 401) { window.location.href = '/entrar'; return null; }
           return res.json();
         }).then(function (data) {
           if (!data) return;
           var linhas = document.getElementById('linhas');
-          if (!data.items.length) { linhas.innerHTML = '<tr><td colspan="7">Nenhum pagamento encontrado.</td></tr>'; return; }
+          if (!data.items.length) { linhas.innerHTML = '<tr><td colspan="8">Nenhum pagamento encontrado.</td></tr>'; return; }
           linhas.innerHTML = data.items.map(function (p) {
             return '<tr>' +
               '<td>' + dataHora(p.dateCreated) + '</td>' +
-              '<td>#' + esc(p.customerId) + (p.payerEmail ? '<br><span style="color:#777">' + esc(p.payerEmail) + '</span>' : '') + '</td>' +
-              '<td>' + esc(p.plan) + ' · ' + esc(p.cycle) + '</td>' +
+              '<td>#' + esc(p.customerId) +
+                (p.whatsapp ? '<br>' + esc(fone(p.whatsapp)) : '') +
+                (p.payerEmail ? '<br><span style="color:#777">' + esc(p.payerEmail) + '</span>' : '') + '</td>' +
+              '<td>' + esc(p.plan) + ' · ' + esc(p.cycle) + (p.subscriptionId ? '<br><span style="color:#777">recorrente</span>' : '') + '</td>' +
+              '<td>' + dia(p.planExpiresAt) + '</td>' +
               '<td>' + reais(p.amountCents) + '</td>' +
               '<td>' + esc(methodLabel[p.paymentTypeId] || p.paymentMethodId || '—') + '</td>' +
               '<td><span class="pill pill--' + esc(p.status) + '">' + esc(statusLabel[p.status] || p.status) + '</span></td>' +
@@ -93,7 +108,7 @@ export function renderExtratoPage(): string {
             '</tr>';
           }).join('');
         }).catch(function () {
-          document.getElementById('linhas').innerHTML = '<tr><td colspan="7">Não foi possível carregar.</td></tr>';
+          document.getElementById('linhas').innerHTML = '<tr><td colspan="8">Não foi possível carregar.</td></tr>';
         });
       }
 
@@ -113,7 +128,7 @@ export function renderExtratoPage(): string {
           btn.disabled = false;
           btn.textContent = 'Sincronizar com o Mercado Pago';
           msg.style.display = 'block';
-          msg.textContent = data.added != null ? ('Sincronizado: ' + data.added + ' pagamento(s) novo(s).') : 'Não foi possível sincronizar.';
+          msg.textContent = data.added != null ? ('Sincronizado: ' + data.added + ' pagamento(s) novo(s)' + (data.charges ? ' e ' + data.charges + ' cobrança(s) recorrente(s).' : '.')) : 'Não foi possível sincronizar.';
           offset = 0;
           carregar();
         }).catch(function () {

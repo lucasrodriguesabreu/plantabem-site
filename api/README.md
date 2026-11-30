@@ -260,7 +260,7 @@ futuro. O cadastro só com e-mail continua igual.
 
 - Com `FINANCEIRO_URL` e `CHECKOUT_LINK_SECRET` definidos, usa
   `RedirectPaymentService`: assina um "ticket" (cliente, plano, ciclo, nome,
-  e-mail; expira em 30 min) e devolve a URL `https://financeiro.../checkout?t=...`.
+  e-mail, WhatsApp; expira em 30 min) e devolve a URL `https://financeiro.../checkout?t=...`.
   Quem fala com o Mercado Pago é o app **`financeiro/`** (subdomínio isolado,
   só ele tem as credenciais) — ver `financeiro/README.md`.
 - Sem essas variáveis, usa `NoopPaymentService` (devolve o `PAYMENT_LINK` fixo);
@@ -270,7 +270,15 @@ futuro. O cadastro só com e-mail continua igual.
 Quando o Mercado Pago aprova um pagamento, o app financeiro chama de volta
 `POST /api/internal/payments/confirm` (header `x-internal-key: INTERNAL_API_KEY`),
 que ativa (1ª vez) ou renova (depois) o cliente — mesma lógica de
-`src/lib/billing.ts` usada pelo painel.
+`src/lib/billing.ts` usada pelo painel. A resposta traz `renewalDate` (até quando o
+plano vale) e `whatsapp` do cliente, que o financeiro grava junto do pagamento.
+
+No cartão, o cliente pode escolher a cobrança recorrente (assinatura do Mercado Pago,
+gerida pelo financeiro): cada cobrança aprovada cai no mesmo `payments/confirm` e
+renova o plano. Ao **cancelar** um cliente (`PATCH /api/customers/:id/status` →
+`cancelado`), a API chama o financeiro (`POST /api/internal/subscriptions/cancel`)
+para parar a cobrança no cartão; se a chamada falhar, o cancelamento vale e o erro
+fica no log — cancele então a assinatura no painel do Mercado Pago.
 
 ## Erros
 

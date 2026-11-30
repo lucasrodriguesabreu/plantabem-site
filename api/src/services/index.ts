@@ -25,7 +25,7 @@ export function createServices(config: Config): Services {
         : new NoopWhatsAppService(),
     payment:
       fin.checkoutUrl && fin.linkSecret
-        ? new RedirectPaymentService(fin.checkoutUrl, fin.linkSecret)
+        ? new RedirectPaymentService(fin.checkoutUrl, fin.linkSecret, fin.internalApiKey)
         : new NoopPaymentService(config.paymentLink),
     assistant: config.anthropicApiKey ? new ClaudeAssistant({ apiKey: config.anthropicApiKey, model: config.anthropicModel || undefined }) : new NoopAssistant(),
     google: config.googleClientId ? new GoogleIdTokenService(config.googleClientId) : new DisabledGoogleAuth(),

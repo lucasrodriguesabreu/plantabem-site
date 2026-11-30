@@ -226,15 +226,15 @@ export async function weekMessage(
  * WhatsApp está no Vaso mensal (R$ 19,90); quem escolheu outro plano no site vê o dele.
  */
 export async function offerText(deps: Pick<ConversationDeps, 'db' | 'services'>, customerId: number): Promise<string> {
-  const c = get<{ name: string; email: string | null; plan: PlanId; cycle: Cycle }>(
-    deps.db, 'SELECT name, email, plan, cycle FROM customers WHERE id = ?', customerId,
+  const c = get<{ name: string; email: string | null; whatsapp: string; plan: PlanId; cycle: Cycle }>(
+    deps.db, 'SELECT name, email, whatsapp, plan, cycle FROM customers WHERE id = ?', customerId,
   )!;
   const amount = planPrice(c.plan, c.cycle);
   const price = `R$ ${reais(amount)} ${c.cycle === 'anual' ? 'por ano' : 'por mês'}`;
   const head = `A semana completa, dia a dia e ajustada ao clima, chega todo domingo para quem assina: ${price}, sem fidelidade.`;
   let url = '';
   try {
-    url = (await deps.services.payment.createCheckout({ customerId, name: c.name, email: c.email, plan: c.plan, cycle: c.cycle, amountCents: amount })).url;
+    url = (await deps.services.payment.createCheckout({ customerId, name: c.name, email: c.email, whatsapp: c.whatsapp, plan: c.plan, cycle: c.cycle, amountCents: amount })).url;
   } catch (err) {
     console.error(`[pagamento] sem link para o cliente #${customerId}:`, err);
   }

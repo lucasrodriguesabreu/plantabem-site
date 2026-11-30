@@ -27,6 +27,7 @@ export interface CheckoutPageInput {
 }
 
 const cycleText: Record<Cycle, string> = { mensal: 'cobrado todo mês', anual: 'cobrado uma vez por ano' };
+const recurringText: Record<Cycle, string> = { mensal: 'todo mês', anual: 'uma vez por ano' };
 
 export function renderCheckoutPage(input: CheckoutPageInput): string {
   const firstName = input.name.trim().split(/\s+/)[0] ?? '';
@@ -47,6 +48,14 @@ export function renderCheckoutPage(input: CheckoutPageInput): string {
 
     <section id="painel-cartao" role="tabpanel" aria-labelledby="tab-cartao">
       <div class="caixa">
+        <label for="recorrente" style="display:flex;gap:10px;align-items:flex-start;margin-top:0;font-weight:600">
+          <input type="checkbox" id="recorrente" checked style="width:auto;margin-top:4px">
+          <span>Renovar automaticamente no cartão</span>
+        </label>
+        <p id="recorrente-aviso" class="aviso" style="margin-top:8px">
+          O mesmo cartão será cobrado ${recurringText[input.cycle]} (R$ ${reais(input.amountCents)}) até você cancelar, sem precisar renovar.
+          A 1ª cobrança sai em até cerca de 1 hora e o plano começa em seguida. Para cancelar, é só avisar a Plantabem pelo WhatsApp.
+        </p>
         <div id="cardPaymentBrick_container"></div>
         <p id="cartao-status" class="erro" role="status" aria-live="polite"></p>
       </div>
@@ -118,6 +127,11 @@ export function renderCheckoutPage(input: CheckoutPageInput): string {
     window.location.href = SITE_URL + '/cadastro/pronto';
   }
 
+  var recorrente = document.getElementById('recorrente');
+  recorrente.addEventListener('change', function () {
+    document.getElementById('recorrente-aviso').hidden = !recorrente.checked;
+  });
+
   // ---------- Cartão (Payment Brick) ----------
   if (!PUBLIC_KEY) {
     document.getElementById('cartao-status').textContent = 'Pagamento por cartão indisponível no momento. Use o Pix.';
@@ -143,12 +157,37 @@ export function renderCheckoutPage(input: CheckoutPageInput): string {
           onSubmit: function (cardFormData) {
             return new Promise(function (resolve, reject) {
               document.getElementById('cartao-status').textContent = '';
+              var email = (cardFormData.payer && cardFormData.payer.email) || PAYER_EMAIL;
+
+              if (recorrente.checked) {
+                // Cobrança recorrente: o mesmo token vira uma assinatura (a 1ª cobrança sai em até ~1 h).
+                api('/api/checkout/subscription', { token: cardFormData.token, email: email }).then(function (r) {
+                  if (!r.ok) {
+                    document.getElementById('cartao-status').textContent = (r.data && r.data.error && r.data.error.message) || 'Não foi possível ativar a cobrança automática.';
+                    reject();
+                    return;
+                  }
+                  if (r.data.status === 'authorized' || r.data.status === 'pending') {
+                    document.getElementById('cartao-status').textContent = 'Cartão aprovado! A cobrança automática foi ativada. A 1ª cobrança sai em até cerca de 1 hora e seu plano começa em seguida.';
+                    resolve();
+                    setTimeout(goToDone, 3500);
+                  } else {
+                    document.getElementById('cartao-status').textContent = 'Não foi possível ativar a cobrança automática. Tente outro cartão ou use o Pix.';
+                    reject();
+                  }
+                }).catch(function () {
+                  document.getElementById('cartao-status').textContent = 'Não conseguimos falar com o servidor. Tente de novo.';
+                  reject();
+                });
+                return;
+              }
+
               api('/api/checkout/card', {
                 token: cardFormData.token,
                 installments: cardFormData.installments,
                 paymentMethodId: cardFormData.payment_method_id,
                 issuerId: cardFormData.issuer_id,
-                email: (cardFormData.payer && cardFormData.payer.email) || PAYER_EMAIL,
+                email: email,
                 cpf: cardFormData.payer && cardFormData.payer.identification && cardFormData.payer.identification.number,
               }).then(function (r) {
                 if (!r.ok) {

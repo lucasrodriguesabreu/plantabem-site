@@ -5,6 +5,8 @@ import type { Config } from '../config.ts';
 import type { DB } from '../db.ts';
 import { parseQuery } from '../lib/errors.ts';
 import { insertPayment, listPayments, updateStatusFromMp } from '../lib/paymentsStore.ts';
+import { syncSubscription } from '../lib/subscriptionCharges.ts';
+import { listOpenSubscriptions } from '../lib/subscriptionsStore.ts';
 import { CYCLES, PLANS, type Cycle, type PlanId } from '../plans.ts';
 import { renderExtratoPage } from '../pages/extratoPage.ts';
 import { renderLoginPage } from '../pages/loginPage.ts';
@@ -74,7 +76,17 @@ export function paymentsRoutes({ db, config, mp }: PaymentsDeps) {
       offset += limit;
       if (offset >= paging.total || results.length === 0) break;
     }
-    return c.json({ added });
+
+    // Cobranças recorrentes que o webhook não entregou: reconsulta cada assinatura em vigor.
+    let charges = 0;
+    for (const sub of await listOpenSubscriptions(db)) {
+      try {
+        charges += await syncSubscription(db, config, mp, sub);
+      } catch (err) {
+        console.error(`[sync] falha ao sincronizar a assinatura ${sub.mpPreapprovalId}:`, err);
+      }
+    }
+    return c.json({ added, charges });
   });
 
   return app;
@@ -91,6 +103,12 @@ async function upsertFromSearch(db: DB, mpPayment: MpPayment): Promise<number> {
   const existing = await updateStatusFromMp(db, mpPayment);
   if (existing) return 0; // já existia: só atualizamos o status, não conta como "novo"
 
-  await insertPayment(db, mpPayment, { customerId, plan, cycle, amountCents: Math.round(mpPayment.transaction_amount * 100) });
+  await insertPayment(db, mpPayment, {
+    customerId,
+    whatsapp: typeof meta.whatsapp === 'string' && /^\d{10,13}$/.test(meta.whatsapp) ? meta.whatsapp : null,
+    plan,
+    cycle,
+    amountCents: Math.round(mpPayment.transaction_amount * 100),
+  });
   return 1;
 }

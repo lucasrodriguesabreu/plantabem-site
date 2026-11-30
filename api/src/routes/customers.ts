@@ -40,7 +40,7 @@ type CustomerRow = {
   lgpdConsent: number;
 };
 
-export function customerRoutes({ db, config }: Deps) {
+export function customerRoutes({ db, config, services }: Deps) {
   const app = new Hono<AppEnv>();
 
   const loadCustomer = (id: number) => {
@@ -154,6 +154,13 @@ export function customerRoutes({ db, config }: Deps) {
         now,
         id,
       );
+      // Cliente cancelado não pode continuar sendo cobrado no cartão. Se o financeiro não
+      // responder, o cancelamento vale mesmo assim: a equipe cancela a assinatura no Mercado Pago.
+      try {
+        await services.payment.cancelSubscription?.(id);
+      } catch (err) {
+        console.error(`[pagamento] não foi possível cancelar a cobrança recorrente do cliente #${id}:`, err);
+      }
     } else if (input.status === 'ativo') {
       // 1ª ativação: marca início e o 1º ciclo pago (1 mês no mensal, 12 no anual);
       // a renovação vence 30 ou 365 dias depois, conforme o ciclo.

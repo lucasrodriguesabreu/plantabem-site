@@ -6,6 +6,8 @@ import type { MpPayment } from '../services/mercadopago.ts';
 export interface PaymentRow {
   id: number;
   customerId: number;
+  /** WhatsApp do cliente (só dígitos). Vazio em pagamentos antigos ou criados sem o dado. */
+  whatsapp: string | null;
   mpPaymentId: string;
   status: string;
   statusDetail: string | null;
@@ -18,16 +20,20 @@ export interface PaymentRow {
   payerEmail: string | null;
   dateCreated: string | null;
   dateApproved: string | null;
+  /** Até quando o plano vale depois deste pagamento (AAAA-MM-DD); só preenchido após a API confirmar. */
+  planExpiresAt: string | null;
+  /** Assinatura recorrente de origem (`subscriptions.mp_preapproval_id`); null = pagamento único. */
+  subscriptionId: string | null;
   notifiedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export const PAYMENT_COLS = `
-  id, customer_id AS customerId, mp_payment_id AS mpPaymentId, status, status_detail AS statusDetail,
+  id, customer_id AS customerId, whatsapp, mp_payment_id AS mpPaymentId, status, status_detail AS statusDetail,
   payment_method_id AS paymentMethodId, payment_type_id AS paymentTypeId, amount_cents AS amountCents,
   installments, plan, cycle, payer_email AS payerEmail, date_created AS dateCreated, date_approved AS dateApproved,
-  notified_at AS notifiedAt, created_at AS createdAt, updated_at AS updatedAt`;
+  plan_expires_at AS planExpiresAt, subscription_id AS subscriptionId, notified_at AS notifiedAt, created_at AS createdAt, updated_at AS updatedAt`;
 
 /** payment_type_id que não reconhecemos (ex.: novos métodos do MP) viram "outro" — a coluna tem CHECK. */
 const KNOWN_TYPES = new Set(['credit_card', 'debit_card', 'bank_transfer', 'pix', 'ticket']);
@@ -40,16 +46,25 @@ function normalizeType(t: string | undefined): string | null {
 export async function insertPayment(
   db: DB,
   mp: MpPayment,
-  extra: { customerId: number; plan: PlanId; cycle: Cycle; amountCents: number },
+  extra: {
+    customerId: number;
+    plan: PlanId;
+    cycle: Cycle;
+    amountCents: number;
+    whatsapp?: string | null;
+    subscriptionId?: string | null;
+  },
 ): Promise<void> {
   const now = nowISO();
   await run(
     db,
-    `INSERT INTO payments (customer_id, mp_payment_id, status, status_detail, payment_method_id, payment_type_id,
-                           amount_cents, installments, plan, cycle, payer_email, date_created, date_approved,
-                           created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO payments (customer_id, whatsapp, subscription_id, mp_payment_id, status, status_detail,
+                           payment_method_id, payment_type_id, amount_cents, installments, plan, cycle, payer_email,
+                           date_created, date_approved, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     extra.customerId,
+    extra.whatsapp ?? null,
+    extra.subscriptionId ?? null,
     String(mp.id),
     mp.status,
     mp.status_detail ?? null,
@@ -110,6 +125,26 @@ export async function releaseNotify(db: DB, mpPaymentId: string): Promise<void> 
   await run(db, `UPDATE payments SET notified_at = NULL WHERE mp_payment_id = ?`, mpPaymentId);
 }
 
+/**
+ * Depois que a API principal confirma o pagamento, guarda o que ela devolveu: até quando o
+ * plano vale (`renewalDate`) e o WhatsApp do cliente. O WhatsApp só entra se a linha ainda não tinha.
+ */
+export async function recordConfirmation(
+  db: DB,
+  mpPaymentId: string,
+  info: { planExpiresAt: string | null; whatsapp: string | null },
+): Promise<void> {
+  await run(
+    db,
+    `UPDATE payments SET plan_expires_at = COALESCE(?, plan_expires_at), whatsapp = COALESCE(whatsapp, ?), updated_at = ?
+     WHERE mp_payment_id = ?`,
+    info.planExpiresAt,
+    info.whatsapp,
+    nowISO(),
+    mpPaymentId,
+  );
+}
+
 export interface ListFilters {
   status?: string;
   q?: string;
@@ -128,8 +163,8 @@ export async function listPayments(db: DB, f: ListFilters): Promise<{ items: Pay
   }
   if (f.q) {
     const digits = f.q.replace(/\D/g, '');
-    where.push(`(CAST(customer_id AS CHAR) = ? OR payer_email LIKE ? ESCAPE '\\\\' OR mp_payment_id = ?)`);
-    params.push(digits || '-1', `%${f.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`, f.q);
+    where.push(`(CAST(customer_id AS CHAR) = ? OR payer_email LIKE ? ESCAPE '\\\\' OR mp_payment_id = ? OR whatsapp LIKE ?)`);
+    params.push(digits || '-1', `%${f.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`, f.q, digits.length >= 4 ? `%${digits}%` : '-1');
   }
   if (f.from) {
     where.push('date_created >= ?');

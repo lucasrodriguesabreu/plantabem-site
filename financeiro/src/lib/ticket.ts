@@ -13,6 +13,8 @@ export interface CheckoutTicket {
   cycle: Cycle;
   name: string;
   email: string | null;
+  /** WhatsApp do cliente (só dígitos); null em tickets de uma versão antiga da API. */
+  whatsapp: string | null;
   exp: number;
 }
 
@@ -50,7 +52,8 @@ export function readCheckoutTicket(secret: string, ticket: string, now = Date.no
       return null;
     }
     const email = typeof body.email === 'string' ? body.email : null;
-    return { customerId: body.customerId, plan: body.plan, cycle: body.cycle, name: body.name, email, exp: body.exp };
+    const whatsapp = typeof body.whatsapp === 'string' && /^\d{10,13}$/.test(body.whatsapp) ? body.whatsapp : null;
+    return { customerId: body.customerId, plan: body.plan, cycle: body.cycle, name: body.name, email, whatsapp, exp: body.exp };
   } catch {
     return null;
   }

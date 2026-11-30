@@ -4,18 +4,33 @@ import type { DB } from '../db.ts';
 import { HttpError } from '../lib/errors.ts';
 import { notifyIfApproved } from '../lib/notify.ts';
 import { getByMpId, updateStatusFromMp } from '../lib/paymentsStore.ts';
-import { MercadoPagoClient } from '../services/mercadopago.ts';
+import { processAuthorizedPayment } from '../lib/subscriptionCharges.ts';
+import { updateSubscriptionFromMp } from '../lib/subscriptionsStore.ts';
+import { MercadoPagoApiError, MercadoPagoClient } from '../services/mercadopago.ts';
 
 /**
  * Webhook do Mercado Pago. Nunca confiamos no corpo da notificação — ele só diz
  * "um pagamento mudou"; sempre buscamos o pagamento de novo na API deles com o
  * access token antes de agir. A assinatura (`x-signature`) prova que quem
  * chamou foi o Mercado Pago (segredo em `MP_WEBHOOK_SECRET`).
+ *
+ * Tópicos tratados: `payment` (pagamento único ou cobrança já registrada), e os da cobrança
+ * recorrente — `subscription_preapproval` (assinatura criada, pausada ou cancelada) e
+ * `subscription_authorized_payment` (a cobrança de um ciclo).
  */
+const TOPICS = new Set(['payment', 'subscription_preapproval', 'subscription_authorized_payment']);
+
 export interface WebhookDeps {
   db: DB;
   config: Config;
   mp: MercadoPagoClient;
+}
+
+/** 404 = id que não existe (ex.: notificação de teste do painel): não adianta reenviar. Outros erros: o MP tenta de novo. */
+function mpFetchFailed(err: unknown, what: string): { ok: true } {
+  console.error(`[webhook] falha ao buscar ${what} no Mercado Pago:`, err);
+  if (err instanceof MercadoPagoApiError && err.status === 404) return { ok: true };
+  throw new HttpError(502, 'mercadopago_falhou', 'Não foi possível consultar o Mercado Pago agora.');
 }
 
 export function webhookRoutes({ db, config, mp }: WebhookDeps) {
@@ -27,10 +42,29 @@ export function webhookRoutes({ db, config, mp }: WebhookDeps) {
     // Lê o corpo (para o Mercado Pago não reenviar por timeout), mesmo sem usá-lo para decidir nada.
     await c.req.text().catch(() => '');
 
-    if (!dataId || (type && type !== 'payment')) return c.json({ ok: true });
+    if (!dataId || (type && !TOPICS.has(type))) return c.json({ ok: true });
 
     if (!mp.verifySignature(c.req.header('x-signature'), c.req.header('x-request-id'), dataId)) {
       throw new HttpError(401, 'assinatura_invalida', 'Assinatura do webhook inválida.');
+    }
+
+    if (type === 'subscription_preapproval') {
+      try {
+        await updateSubscriptionFromMp(db, await mp.getSubscription(dataId));
+      } catch (err) {
+        return c.json(mpFetchFailed(err, `a assinatura ${dataId}`));
+      }
+      return c.json({ ok: true });
+    }
+
+    if (type === 'subscription_authorized_payment') {
+      try {
+        await processAuthorizedPayment(db, config, mp, await mp.getAuthorizedPayment(dataId));
+      } catch (err) {
+        if (!(err instanceof MercadoPagoApiError)) throw err;
+        return c.json(mpFetchFailed(err, `a cobrança ${dataId}`));
+      }
+      return c.json({ ok: true });
     }
 
     let mpPayment;

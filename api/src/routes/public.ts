@@ -136,6 +136,7 @@ export function publicRoutes({ db, config, services }: Deps, signupLimiter: Midd
       customerId: id,
       name: input.name,
       email,
+      whatsapp: input.whatsapp,
       plan: input.plan,
       cycle: input.cycle,
       amountCents,

@@ -20,6 +20,8 @@ export interface CheckoutRequest {
   customerId: number;
   name: string;
   email: string | null;
+  /** WhatsApp do cliente (só dígitos): o financeiro grava junto de cada pagamento, para cruzar os dados. */
+  whatsapp: string;
   plan: PlanId;
   cycle: Cycle;
   /** Valor a cobrar por ciclo, em centavos (de PLAN_TABLE). */
@@ -29,6 +31,11 @@ export interface CheckoutRequest {
 export interface PaymentService {
   /** Devolve a URL onde o cliente paga. Vazio se nada estiver configurado. */
   createCheckout(req: CheckoutRequest): Promise<{ url: string }>;
+  /**
+   * Cancela a cobrança recorrente (cartão) do cliente, se houver. Chamado quando a equipe
+   * cancela o cliente, para o cartão não continuar sendo cobrado. Opcional: sem integração, nada a fazer.
+   */
+  cancelSubscription?(customerId: number): Promise<void>;
 }
 
 export class NoopPaymentService implements PaymentService {
@@ -54,6 +61,7 @@ export interface CheckoutTicketBody {
   cycle: Cycle;
   name: string;
   email: string | null;
+  whatsapp: string;
   exp: number;
 }
 
@@ -74,10 +82,12 @@ export function signCheckoutTicket(secret: string, body: Omit<CheckoutTicketBody
 export class RedirectPaymentService implements PaymentService {
   private checkoutUrl: string;
   private linkSecret: string;
+  private internalApiKey: string;
 
-  constructor(checkoutUrl: string, linkSecret: string) {
+  constructor(checkoutUrl: string, linkSecret: string, internalApiKey = '') {
     this.checkoutUrl = checkoutUrl;
     this.linkSecret = linkSecret;
+    this.internalApiKey = internalApiKey;
   }
 
   async createCheckout(req: CheckoutRequest): Promise<{ url: string }> {
@@ -87,10 +97,22 @@ export class RedirectPaymentService implements PaymentService {
       cycle: req.cycle,
       name: req.name,
       email: req.email,
+      whatsapp: req.whatsapp,
     });
     const url = new URL('/checkout', this.checkoutUrl);
     url.searchParams.set('t', ticket);
     return { url: url.toString() };
+  }
+
+  async cancelSubscription(customerId: number): Promise<void> {
+    if (!this.internalApiKey) return;
+    const res = await fetch(new URL('/api/internal/subscriptions/cancel', this.checkoutUrl), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-internal-key': this.internalApiKey },
+      body: JSON.stringify({ customerId }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`financeiro respondeu ${res.status}`);
   }
 }
 

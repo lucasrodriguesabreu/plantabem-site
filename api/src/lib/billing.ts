@@ -15,29 +15,45 @@ interface CycleRow {
   renewalDate: string | null;
 }
 
-/** 1ª ativação: marca início e o 1º ciclo pago (1 mês no mensal, 12 no anual). */
+/**
+ * Ativação: marca início e o 1º ciclo pago (1 mês no mensal, 12 no anual). Reativação de quem estava
+ * vencido (cancelado que paga de novo): o novo ciclo conta de hoje e soma em `months_paid`.
+ * Se o vencimento ainda não passou, nada novo foi pago: o vencimento e `months_paid` ficam como estão.
+ */
 export function activateCustomer(db: DB, id: number, startDateInput?: string) {
-  const current = get<CycleRow>(db, 'SELECT cycle, start_date AS startDate, renewal_date AS renewalDate FROM customers WHERE id = ?', id);
+  const current = get<CycleRow & { monthsPaid: number }>(
+    db,
+    'SELECT cycle, start_date AS startDate, renewal_date AS renewalDate, months_paid AS monthsPaid FROM customers WHERE id = ?',
+    id,
+  );
   if (!current) throw new Error(`cliente #${id} não encontrado`);
   const startDate = current.startDate ?? startDateInput ?? todayISO();
-  const renewalDate = current.renewalDate ?? addDays(startDate, CYCLE_DAYS[current.cycle]);
+  const today = todayISO();
+  const expired = !!current.renewalDate && current.renewalDate < today;
+  const renewalDate = expired
+    ? addDays(today, CYCLE_DAYS[current.cycle])
+    : (current.renewalDate ?? addDays(startDate, CYCLE_DAYS[current.cycle]));
+  const monthsPaid = expired
+    ? current.monthsPaid + CYCLE_MONTHS[current.cycle]
+    : Math.max(current.monthsPaid, CYCLE_MONTHS[current.cycle]);
   run(
     db,
-    `UPDATE customers SET status = 'ativo', start_date = ?, renewal_date = ?, months_paid = MAX(months_paid, ?),
+    `UPDATE customers SET status = 'ativo', start_date = ?, renewal_date = ?, months_paid = ?,
             cancel_reason = NULL, cancelled_at = NULL, updated_at = ? WHERE id = ?`,
     startDate,
     renewalDate,
-    CYCLE_MONTHS[current.cycle],
+    monthsPaid,
     nowISO(),
     id,
   );
 }
 
-/** Registra o pagamento de mais um ciclo — mês ou ano. */
+/** Registra o pagamento de mais um ciclo — mês ou ano. Em dia, soma ao vencimento; com atraso, conta de hoje. */
 export function renewCustomer(db: DB, id: number) {
   const current = get<CycleRow>(db, 'SELECT cycle, renewal_date AS renewalDate FROM customers WHERE id = ?', id);
   if (!current) throw new Error(`cliente #${id} não encontrado`);
-  const base = current.renewalDate ?? todayISO();
+  const today = todayISO();
+  const base = current.renewalDate && current.renewalDate > today ? current.renewalDate : today;
   run(
     db,
     'UPDATE customers SET months_paid = months_paid + ?, renewal_date = ?, updated_at = ? WHERE id = ?',

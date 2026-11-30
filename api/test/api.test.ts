@@ -180,7 +180,7 @@ describe('rotas públicas', () => {
     });
     const { json } = await req(spy, 'POST', '/api/signup', validSignup({ plan: 'jardim', cycle: 'anual' }));
     assert.deepEqual(calls, [
-      { customerId: json.id, name: 'Maria Souza', email: 'maria@exemplo.com', plan: 'jardim', cycle: 'anual', amountCents: 53910 },
+      { customerId: json.id, name: 'Maria Souza', email: 'maria@exemplo.com', whatsapp: '11987654321', plan: 'jardim', cycle: 'anual', amountCents: 53910 },
     ]);
   });
 
@@ -484,6 +484,35 @@ describe('painel da equipe', () => {
     assert.equal(ren.json.customer.renewalDate, addDays(today, 730));
     assert.equal(ren.json.customer.monthsPaid, 24);
     assert.equal(ren.json.customer.noticeDay, 'sex');
+  });
+
+  test('renovação com atraso conta a partir de hoje; reativação não reaproveita vencimento passado', async () => {
+    const today = todayISO();
+    const id = await signup({ cycle: 'mensal' });
+    await as('PATCH', `/api/customers/${id}/status`, { status: 'ativo', startDate: addDays(today, -90) });
+    // Venceu há 60 dias: paga hoje e ganha 30 dias a partir de hoje, não de 60 dias atrás.
+    const ren = await as('POST', `/api/customers/${id}/renew`);
+    assert.equal(ren.json.customer.renewalDate, addDays(today, 30));
+    assert.equal(ren.json.customer.monthsPaid, 2);
+    // Em dia: soma ao vencimento (não perde os dias que sobravam).
+    const early = await as('POST', `/api/customers/${id}/renew`);
+    assert.equal(early.json.customer.renewalDate, addDays(today, 60));
+
+    // Cancelado com vencimento no passado e reativado: novo ciclo conta de hoje.
+    const id2 = await signup({ whatsapp: '21912345678' });
+    await as('PATCH', `/api/customers/${id2}/status`, { status: 'ativo', startDate: addDays(today, -90) });
+    await as('PATCH', `/api/customers/${id2}/status`, { status: 'cancelado', reason: 'Pausa' });
+    const back = await as('PATCH', `/api/customers/${id2}/status`, { status: 'ativo' });
+    assert.equal(back.json.customer.renewalDate, addDays(today, 30));
+    assert.equal(back.json.customer.monthsPaid, 2);
+
+    // Cancelado e reativado ainda dentro do vencimento: nada novo foi pago.
+    const id3 = await signup({ whatsapp: '31912345678' });
+    await as('PATCH', `/api/customers/${id3}/status`, { status: 'ativo', startDate: today });
+    await as('PATCH', `/api/customers/${id3}/status`, { status: 'cancelado', reason: 'Engano' });
+    const undo = await as('PATCH', `/api/customers/${id3}/status`, { status: 'ativo' });
+    assert.equal(undo.json.customer.renewalDate, addDays(today, 30));
+    assert.equal(undo.json.customer.monthsPaid, 1);
   });
 
   test('cancelar exige motivo', async () => {

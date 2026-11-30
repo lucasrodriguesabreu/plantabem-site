@@ -195,6 +195,7 @@ type CustomerRow = {
   cycle: (typeof CYCLES)[number];
   noticeDay: string;
   email: string | null;
+  whatsapp: string;
 };
 
 export function loadContact(db: DB, id: number): ContactRow {
@@ -213,7 +214,7 @@ function loadCustomer(db: DB, contact: ContactRow): CustomerRow | null {
   if (!contact.customerId) return null;
   const row = get<CustomerRow>(
     db,
-    `SELECT id, name, city, status, plan, cycle, notice_day AS noticeDay, email FROM customers WHERE id = ?`,
+    `SELECT id, name, city, status, plan, cycle, notice_day AS noticeDay, email, whatsapp FROM customers WHERE id = ?`,
     contact.customerId,
   );
   return row ? { ...row } : null;
@@ -710,6 +711,7 @@ const handlers: Handlers = {
       customerId: customer.id,
       name: customer.name,
       email: customer.email,
+      whatsapp: customer.whatsapp,
       plan: customer.plan,
       cycle: customer.cycle,
       amountCents: planPrice(customer.plan, customer.cycle),

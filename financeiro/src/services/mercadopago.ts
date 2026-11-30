@@ -72,6 +72,39 @@ export interface CreateCardPaymentInput {
   notificationUrl?: string;
 }
 
+/** Assinatura ("preapproval"): `pending`, `authorized`, `paused` ou `cancelled`. */
+export interface MpPreapproval {
+  id: string;
+  status: string;
+  external_reference?: string | null;
+  payer_email?: string;
+  next_payment_date?: string | null;
+  date_created?: string;
+  auto_recurring?: { transaction_amount?: number; frequency?: number; frequency_type?: string };
+}
+
+/** Uma cobrança (parcela) agendada pela assinatura. `payment` aparece quando o Mercado Pago já tentou cobrar. */
+export interface MpAuthorizedPayment {
+  id: number | string;
+  preapproval_id?: string;
+  /** `scheduled`, `processed`, `recycling` ou `cancelled`. */
+  status?: string;
+  transaction_amount?: number;
+  payment?: { id?: number | string; status?: string; status_detail?: string };
+}
+
+export interface CreateSubscriptionInput {
+  reason: string;
+  externalReference: string;
+  payerEmail: string;
+  /** Token do cartão gerado no navegador (Payment Brick). Vale para uma única chamada. */
+  cardToken: string;
+  transactionAmount: number;
+  /** Meses entre cobranças: 1 (mensal) ou 12 (anual). */
+  frequencyMonths: number;
+  backUrl: string;
+}
+
 export interface SearchPaymentsInput {
   begin?: string;
   end?: string;
@@ -164,6 +197,59 @@ export class MercadoPagoClient {
   async getPayment(id: string): Promise<MpPayment> {
     const res = await this.call(`/v1/payments/${encodeURIComponent(id)}`);
     return (await res.json()) as MpPayment;
+  }
+
+  /**
+   * Cria a assinatura recorrente no cartão, já autorizada (sem redirecionar o cliente). O Mercado
+   * Pago valida o cartão com uma cobrança mínima estornada e faz a 1ª cobrança em até cerca de 1 hora;
+   * as seguintes saem sozinhas a cada ciclo. Sem data final: vale até ser cancelada.
+   */
+  async createSubscription(input: CreateSubscriptionInput): Promise<MpPreapproval> {
+    const res = await this.call('/preapproval', {
+      method: 'POST',
+      idempotencyKey: crypto.randomUUID(),
+      body: JSON.stringify({
+        reason: input.reason,
+        external_reference: input.externalReference,
+        payer_email: input.payerEmail,
+        card_token_id: input.cardToken,
+        auto_recurring: {
+          frequency: input.frequencyMonths,
+          frequency_type: 'months',
+          transaction_amount: input.transactionAmount,
+          currency_id: 'BRL',
+        },
+        back_url: input.backUrl,
+        status: 'authorized',
+      }),
+    });
+    return (await res.json()) as MpPreapproval;
+  }
+
+  async getSubscription(id: string): Promise<MpPreapproval> {
+    const res = await this.call(`/preapproval/${encodeURIComponent(id)}`);
+    return (await res.json()) as MpPreapproval;
+  }
+
+  async cancelSubscription(id: string): Promise<MpPreapproval> {
+    const res = await this.call(`/preapproval/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: 'cancelled' }),
+    });
+    return (await res.json()) as MpPreapproval;
+  }
+
+  async getAuthorizedPayment(id: string): Promise<MpAuthorizedPayment> {
+    const res = await this.call(`/authorized_payments/${encodeURIComponent(id)}`);
+    return (await res.json()) as MpAuthorizedPayment;
+  }
+
+  /** Cobranças já geradas por uma assinatura (usada para recuperar o que o webhook não entregou). */
+  async searchAuthorizedPayments(preapprovalId: string): Promise<MpAuthorizedPayment[]> {
+    const q = new URLSearchParams({ preapproval_id: preapprovalId });
+    const res = await this.call(`/authorized_payments/search?${q.toString()}`);
+    const body = (await res.json()) as { results?: MpAuthorizedPayment[] };
+    return body.results ?? [];
   }
 
   async searchPayments(input: SearchPaymentsInput): Promise<{ results: MpPayment[]; paging: { total: number; limit: number; offset: number } }> {

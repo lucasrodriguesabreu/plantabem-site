@@ -5,6 +5,7 @@ import type { DB } from '../db.ts';
 import { HttpError, parseJson } from '../lib/errors.ts';
 import { notifyIfApproved } from '../lib/notify.ts';
 import { getByMpId, insertPayment, updateStatusFromMp } from '../lib/paymentsStore.ts';
+import { getOpenSubscriptionForCustomer, insertSubscription } from '../lib/subscriptionsStore.ts';
 import { readCheckoutTicket, type CheckoutTicket } from '../lib/ticket.ts';
 import { PLAN_TABLE, planPrice } from '../plans.ts';
 import { renderCheckoutError, renderCheckoutPage } from '../pages/checkoutPage.ts';
@@ -42,6 +43,13 @@ const cardInput = z.object({
   issuerId: z.union([z.string(), z.number()]).optional(),
   email: emailField,
   cpf: cpfField.optional(),
+});
+
+/** Cartão com cobrança recorrente: o mesmo token do Payment Brick, mas vira assinatura em vez de pagamento único. */
+const subscriptionInput = z.object({
+  ticket: z.string().min(10).max(4096),
+  token: z.string().trim().min(10).max(4000),
+  email: emailField,
 });
 
 
@@ -102,7 +110,7 @@ export function checkoutRoutes({ db, config, mp }: CheckoutDeps) {
         description: `Assinatura Plantabem — plano ${plan.name} (${ticket.cycle})`,
         payer: { email: input.email, identification: { type: 'CPF', number: input.cpf } },
         externalReference: String(ticket.customerId),
-        metadata: { plan: ticket.plan, cycle: ticket.cycle, customer_id: ticket.customerId },
+        metadata: { plan: ticket.plan, cycle: ticket.cycle, customer_id: ticket.customerId, whatsapp: ticket.whatsapp },
         notificationUrl: config.selfUrl ? `${config.selfUrl}/api/webhooks/mercadopago` : undefined,
       });
     } catch (err) {
@@ -110,7 +118,13 @@ export function checkoutRoutes({ db, config, mp }: CheckoutDeps) {
       throw new HttpError(502, 'mercadopago_falhou', 'Não foi possível gerar o Pix agora. Tente de novo em instantes.');
     }
 
-    await insertPayment(db, mpPayment, { customerId: ticket.customerId, plan: ticket.plan, cycle: ticket.cycle, amountCents });
+    await insertPayment(db, mpPayment, {
+      customerId: ticket.customerId,
+      whatsapp: ticket.whatsapp,
+      plan: ticket.plan,
+      cycle: ticket.cycle,
+      amountCents,
+    });
     const qr = mpPayment.point_of_interaction?.transaction_data;
     if (!qr?.qr_code_base64 || !qr.qr_code) {
       throw new HttpError(502, 'mercadopago_falhou', 'O Mercado Pago não devolveu o QR code. Tente de novo.');
@@ -139,7 +153,7 @@ export function checkoutRoutes({ db, config, mp }: CheckoutDeps) {
           identification: input.cpf ? { type: 'CPF', number: input.cpf } : undefined,
         },
         externalReference: String(ticket.customerId),
-        metadata: { plan: ticket.plan, cycle: ticket.cycle, customer_id: ticket.customerId },
+        metadata: { plan: ticket.plan, cycle: ticket.cycle, customer_id: ticket.customerId, whatsapp: ticket.whatsapp },
         notificationUrl: config.selfUrl ? `${config.selfUrl}/api/webhooks/mercadopago` : undefined,
       });
     } catch (err) {
@@ -148,11 +162,60 @@ export function checkoutRoutes({ db, config, mp }: CheckoutDeps) {
       throw new HttpError(status >= 400 && status < 500 ? 400 : 502, 'mercadopago_falhou', 'Não foi possível processar o cartão. Confira os dados ou tente outro cartão.');
     }
 
-    await insertPayment(db, mpPayment, { customerId: ticket.customerId, plan: ticket.plan, cycle: ticket.cycle, amountCents });
+    await insertPayment(db, mpPayment, {
+      customerId: ticket.customerId,
+      whatsapp: ticket.whatsapp,
+      plan: ticket.plan,
+      cycle: ticket.cycle,
+      amountCents,
+    });
     if (mpPayment.status === 'approved') await notifyIfApproved(db, config, String(mpPayment.id));
 
     const message = mpPayment.status === 'rejected' ? (REJECTION_LABEL[mpPayment.status_detail] ?? 'O cartão recusou o pagamento. Tente outro cartão ou use o Pix.') : undefined;
     return c.json({ paymentId: String(mpPayment.id), status: mpPayment.status, statusDetail: mpPayment.status_detail, message });
+  });
+
+  /**
+   * Cartão recorrente: cria a assinatura no Mercado Pago, que cobra o mesmo cartão a cada ciclo sem o
+   * cliente precisar renovar. A 1ª cobrança sai em até cerca de 1 hora; quando aprovada (webhook
+   * `subscription_authorized_payment`), o cliente é ativado e cada cobrança seguinte renova o plano.
+   */
+  app.post('/api/checkout/subscription', async (c) => {
+    if (!config.mercadoPago.accessToken) throw new HttpError(503, 'pagamento_nao_configurado', 'Pagamento ainda não está configurado.');
+    const input = await parseJson(c, subscriptionInput);
+    const ticket = readTicket(config, input.ticket);
+    if (await getOpenSubscriptionForCustomer(db, ticket.customerId)) {
+      throw new HttpError(409, 'assinatura_existente', 'Você já tem uma assinatura com cobrança automática ativa.');
+    }
+    const amountCents = planPrice(ticket.plan, ticket.cycle);
+    const plan = PLAN_TABLE[ticket.plan];
+
+    let subscription;
+    try {
+      subscription = await mp.createSubscription({
+        reason: `Assinatura Plantabem — plano ${plan.name} (${ticket.cycle})`,
+        externalReference: String(ticket.customerId),
+        payerEmail: input.email,
+        cardToken: input.token,
+        transactionAmount: amountCents / 100,
+        frequencyMonths: ticket.cycle === 'anual' ? 12 : 1,
+        backUrl: config.siteUrl,
+      });
+    } catch (err) {
+      const status = err instanceof MercadoPagoApiError ? err.status : 502;
+      console.error('[assinatura] falha ao criar a assinatura:', err);
+      throw new HttpError(status >= 400 && status < 500 ? 400 : 502, 'mercadopago_falhou', 'Não foi possível ativar a cobrança automática no cartão. Confira os dados, tente outro cartão ou use o Pix.');
+    }
+
+    await insertSubscription(db, subscription, {
+      customerId: ticket.customerId,
+      whatsapp: ticket.whatsapp,
+      plan: ticket.plan,
+      cycle: ticket.cycle,
+      amountCents,
+      payerEmail: input.email,
+    });
+    return c.json({ subscriptionId: String(subscription.id), status: subscription.status });
   });
 
   app.get('/api/checkout/status/:id', async (c) => {

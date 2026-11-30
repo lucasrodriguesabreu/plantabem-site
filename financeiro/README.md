@@ -45,8 +45,10 @@ Em **Mercado Pago → Seu negócio → Configurações → Suas integrações �
   as cobranças de verdade. **Nunca** coloque num commit, num log ou no front).
 
 Em **Webhooks** (na mesma aplicação), configure a URL
-`https://financeiro.plantabem.com.br/api/webhooks/mercadopago`, evento
-`Pagamentos`, e copie a **Assinatura secreta** → `MP_WEBHOOK_SECRET` (confere o
+`https://financeiro.plantabem.com.br/api/webhooks/mercadopago`, eventos
+`Pagamentos` **e `Planos e assinaturas`** (a cobrança recorrente no cartão
+notifica por este segundo evento; sem ele o plano não renova sozinho), e copie a
+**Assinatura secreta** → `MP_WEBHOOK_SECRET` (confere o
 header `x-signature` de cada notificação; sem ela, qualquer um poderia chamar
 o webhook se fingindo de Mercado Pago).
 
@@ -90,9 +92,47 @@ ADMIN_PASSWORD='uma-senha-forte' npm run create-admin   # cole o hash em ADMIN_P
 npm run dev                     # http://localhost:8788
 ```
 
-As tabelas (`payments`, `admin_sessions`, `schema_migrations`) são criadas
+As tabelas (`payments`, `subscriptions`, `admin_sessions`, `schema_migrations`) são criadas
 automaticamente no MySQL na primeira vez que o app sobe (`openDb()` roda as
-migrações pendentes).
+migrações pendentes; numa base que já existia, a 2ª migração só acrescenta colunas).
+
+## Cobrança recorrente no cartão
+
+No `/checkout`, a aba **Cartão** tem a opção *Renovar automaticamente no cartão*
+(marcada por padrão; o texto avisa que a cobrança se repete até o cliente cancelar).
+Marcada, o token do cartão vira uma **assinatura** do Mercado Pago
+(`POST /api/checkout/subscription`, API `/preapproval`): mensal = a cada 1 mês,
+anual = a cada 12 meses, no valor de `src/plans.ts`. Desmarcada (ou no Pix), o
+pagamento é único, como antes.
+
+- A 1ª cobrança sai em até cerca de **1 hora** após criar a assinatura (regra do
+  Mercado Pago); o cliente só é ativado quando ela é aprovada.
+- Cada cobrança chega pelo webhook `subscription_authorized_payment`, vira uma linha
+  em `payments` (com `subscription_id`) e renova o plano na API pelo mesmo caminho do
+  pagamento único. Cobrança recusada: o Mercado Pago tenta de novo (até 4 vezes) e,
+  após 3 parcelas recusadas, cancela a assinatura (evento `subscription_preapproval`).
+- Cliente cancelado no painel da equipe: a API chama `POST /api/internal/subscriptions/cancel`
+  (`x-internal-key`) e a assinatura é cancelada no Mercado Pago. Se essa chamada falhar,
+  fica só no log da API: cancele a assinatura no painel do Mercado Pago.
+- `POST /api/payments/sync` (botão «Sincronizar» do extrato) também reconsulta as
+  assinaturas em vigor, caso algum webhook tenha se perdido.
+- Em teste, o `payer_email` da assinatura precisa ser de um usuário de teste do Mercado Pago.
+
+## Base de dados: vencimento e WhatsApp
+
+`payments` guarda, além do pagamento, o que permite cruzar com a base da API:
+
+| Coluna | O que é |
+| --- | --- |
+| `whatsapp` | WhatsApp do cliente (só dígitos, DDD + número). Vem do ticket de checkout; se faltar, é preenchido quando a API confirma o pagamento |
+| `plan_expires_at` | Até quando o plano vale depois deste pagamento (AAAA-MM-DD), o `renewal_date` que a API devolve ao confirmar. Vazio enquanto o pagamento não foi aprovado e confirmado |
+| `subscription_id` | Assinatura recorrente de origem (`subscriptions.mp_preapproval_id`); vazio = pagamento único |
+
+`subscriptions` tem uma linha por assinatura recorrente: `customer_id`, `whatsapp`,
+`mp_preapproval_id`, `status` (`pending`, `authorized`, `paused` ou `cancelled`), `plan`,
+`cycle`, `amount_cents`, `next_payment_date`, `plan_expires_at` e `cancelled_at`.
+
+Pagamentos feitos antes dessa mudança ficam com `whatsapp` e `plan_expires_at` vazios.
 
 Para testar de ponta a ponta localmente, use as [credenciais de teste](https://www.mercadopago.com.br/developers/pt/docs/checkout-api/additional-content/test-cards)
 do Mercado Pago (cartões e usuários de teste) e um túnel (`cloudflared tunnel
@@ -105,12 +145,14 @@ do Mercado Pago (cartões e usuários de teste) e um túnel (`cloudflared tunnel
 | `GET /checkout?t=TICKET` | Página de pagamento (cartão e Pix). O `ticket` vem da API principal e expira em 30 min |
 | `POST /api/checkout/pix` | Cria o pagamento Pix; devolve o QR code |
 | `POST /api/checkout/card` | Cria o pagamento no cartão (token gerado pelo Payment Brick) |
+| `POST /api/checkout/subscription` | Cria a assinatura recorrente no cartão (mesmo token do Brick) |
 | `GET /api/checkout/status/:id` | A tela do Pix usa para saber quando foi aprovado (também consulta o Mercado Pago direto, não depende só do webhook) |
 | `POST /api/webhooks/mercadopago` | Notificação do Mercado Pago (assinatura conferida); atualiza o status e confirma na API principal |
 | `GET /entrar`, `POST /api/auth/login`, `POST /api/auth/logout` | Login do extrato (uma conta só, de `ADMIN_EMAIL`/`ADMIN_PASSWORD_HASH`) |
 | `GET /extrato` | Página do extrato (lista local, atualizada pelo webhook) |
 | `GET /api/payments` | Extrato em JSON (filtros: `status`, `q`, `from`, `to`, `limit`, `offset`) |
-| `POST /api/payments/sync` | Busca na API do Mercado Pago (últimos 30 dias) o que não chegou pelo webhook |
+| `POST /api/payments/sync` | Busca na API do Mercado Pago (últimos 30 dias) o que não chegou pelo webhook, e reconsulta as assinaturas em vigor |
+| `POST /api/internal/subscriptions/cancel` | Chamada pela API (`x-internal-key`) ao cancelar um cliente: cancela a cobrança recorrente dele |
 
 ## Segurança
 
