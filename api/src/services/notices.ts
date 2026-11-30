@@ -136,11 +136,12 @@ export async function runWeeklyNotices(deps: ConversationDeps, now: Date = new D
   return result;
 }
 
-async function sendTemplateAndRecord(
+export async function sendTemplateAndRecord(
   deps: Pick<ConversationDeps, 'db' | 'services'>,
   contactId: number,
   template: string,
   params: string[],
+  title = 'Aviso da semana',
 ): Promise<boolean> {
   const contact = get<{ phone: string }>(deps.db, 'SELECT phone FROM wa_contacts WHERE id = ?', contactId)!;
   let waId: string | null = null;
@@ -155,7 +156,7 @@ async function sendTemplateAndRecord(
     deps.db,
     `INSERT INTO wa_messages (contact_id, wa_message_id, direction, author, type, body, payload, status, created_at)
      VALUES (?, ?, 'out', 'ia', 'template', ?, ?, ?, ?)`,
-    contactId, waId, `Oi, ${params[0]}! Aviso da semana: ${params[1]}`, template, status, nowISO(),
+    contactId, waId, `Oi, ${params[0]}! ${title}: ${params[1]}`, template, status, nowISO(),
   );
   return status === 'enviada';
 }

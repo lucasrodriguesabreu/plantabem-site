@@ -13,6 +13,8 @@ import type { Assistant, AssistantResult, AssistantTurn } from '../src/services/
 import { TOOL_DEFINITIONS, contactSnapshot, createToolExecutor, type ToolExecutor } from '../src/services/assistantTools.ts';
 import { DisabledGoogleAuth } from '../src/services/google.ts';
 import { runFollowUps } from '../src/services/followups.ts';
+import { runDayAlerts } from '../src/services/dayAlerts.ts';
+import { FixedWeather } from '../src/services/weather.ts';
 import { runWeeklyNotices } from '../src/services/notices.ts';
 import { NoopWhatsAppService } from '../src/services/whatsapp.ts';
 
@@ -957,6 +959,80 @@ describe('cuidados e avisos da semana', () => {
     run(ctx.db, `UPDATE customers SET status = 'ativo' WHERE id = ?`, customerId);
     assert.equal((await runFollowUps(d, new Date(offerAt.getTime() + 21 * 3600_000))).sent, 0, 'já assinou');
     assert.equal(ctx.whatsapp.sent.length, 0);
+  });
+
+  describe('lembrete do dia', () => {
+    // Terça, 10 h em São Paulo.
+    const TUESDAY = new Date('2026-11-24T13:00:00Z');
+    const hot = new FixedWeather([{ date: '2026-11-24', tMax: 33, tMin: 22, rainMm: 0, rainProb: 0, code: 0 }]);
+    const dayDeps = (dayAlertTemplate = '', weather?: FixedWeather) => ({
+      db: ctx.db,
+      services: { ...ctx.services, weather } as never,
+      config: { ...loadConfig({}), dayAlertTemplate },
+      queue: ctx.queue,
+    });
+
+    function seedDay(opts: { inboundAgoHours: number; light?: string; remindOn?: string }) {
+      const { customerId, contactId } = linkedCustomer(ctx.db, PHONE);
+      const plantId = addPlant(ctx.db, customerId, 'Lucinda');
+      run(ctx.db, 'UPDATE plants SET light = ? WHERE id = ?', opts.light ?? 'sombra', plantId);
+      run(ctx.db, 'UPDATE wa_contacts SET last_inbound_at = ? WHERE id = ?', new Date(TUESDAY.getTime() - opts.inboundAgoHours * 3600_000).toISOString(), contactId);
+      if (opts.remindOn) {
+        run(ctx.db, `INSERT INTO reminders (plant_id, type, next_date, frequency_days, created_at) VALUES (?, 'rega', ?, 7, ?)`, plantId, opts.remindOn, new Date().toISOString());
+      }
+      return { customerId, contactId, plantId };
+    }
+
+    test('às 10 h avisa o que fazer hoje, antes de a tarde começar, e só uma vez por dia', async () => {
+      seedDay({ inboundAgoHours: 2, light: 'meia_sombra' });
+      const early = new Date('2026-11-24T12:00:00Z'); // 9 h em São Paulo
+      assert.equal((await runDayAlerts(dayDeps('', hot), early)).sent, 0, 'antes das 10 h');
+      assert.equal(ctx.whatsapp.sent.length, 0);
+
+      const r = await runDayAlerts(dayDeps('', hot), TUESDAY);
+      assert.equal(r.sent, 1);
+      const m = ctx.whatsapp.sent.at(-1) as { kind: string; text: string };
+      assert.equal(m.kind, 'text');
+      assert.match(m.text, /^Oi, Cliente! 🌿 Lembrete de hoje:/);
+      assert.match(m.text, /\*Terça-feira, 24\/11\* .* 33°: tirar do sol forte \(afastar do vidro e do sol da tarde\)/);
+      assert.match(m.text, /antes de a tarde começar/);
+      assert.ok(!m.text.includes('Quarta'), 'só o dia de hoje');
+
+      const again = await runDayAlerts(dayDeps('', hot), new Date(TUESDAY.getTime() + 3600_000));
+      assert.equal(again.sent, 0, 'uma vez por dia');
+      assert.equal(ctx.whatsapp.sent.length, 1);
+    });
+
+    test('dia com nada a fazer não gera mensagem', async () => {
+      seedDay({ inboundAgoHours: 2 });
+      const r = await runDayAlerts(dayDeps(), TUESDAY);
+      assert.equal(r.sent, 0);
+      assert.equal(r.skipped, 1);
+      assert.equal(ctx.whatsapp.sent.length, 0);
+    });
+
+    test('fora da janela de 24 h: sem modelo não envia; com modelo vai o resumo do dia', async () => {
+      seedDay({ inboundAgoHours: 30, remindOn: '2026-11-24' });
+      assert.equal((await runDayAlerts(dayDeps(), TUESDAY)).sent, 0, 'sem modelo');
+      assert.equal(ctx.whatsapp.sent.length, 0);
+      assert.equal((await runDayAlerts(dayDeps('lembrete_do_dia'), TUESDAY)).sent, 1);
+      const t = ctx.whatsapp.sent.at(-1) as { kind: string; name: string; params: string[] };
+      assert.equal(t.kind, 'template');
+      assert.equal(t.name, 'lembrete_do_dia');
+      assert.equal(t.params[0], 'Cliente');
+      assert.match(t.params[1]!, /^Lucinda: regar se a terra estiver seca/);
+    });
+
+    test('pausado ou fora do horário não recebe; no domingo o aviso semanal já trouxe o dia', async () => {
+      const { contactId } = seedDay({ inboundAgoHours: 2, remindOn: '2026-11-24' });
+      run(ctx.db, 'UPDATE wa_contacts SET paused_notices = 1 WHERE id = ?', contactId);
+      assert.equal((await runDayAlerts(dayDeps(), TUESDAY)).sent, 0, 'pausado');
+      assert.equal((await runDayAlerts(dayDeps(), new Date('2026-11-24T21:30:00Z'))).sent, 0, 'depois das 18 h');
+      run(ctx.db, 'UPDATE wa_contacts SET paused_notices = 0 WHERE id = ?', contactId);
+      run(ctx.db, 'UPDATE customers SET last_notice_at = ?', TUESDAY.toISOString());
+      assert.equal((await runDayAlerts(dayDeps(), TUESDAY)).sent, 0, 'o aviso semanal de hoje já trouxe o dia');
+      assert.equal(ctx.whatsapp.sent.length, 0);
+    });
   });
 
   test('a rota interna do cron exige a chave e dispara o aviso', async () => {

@@ -6,6 +6,7 @@ import { get } from '../db.ts';
 import { activateOrRenewCustomer } from '../lib/billing.ts';
 import { HttpError, parseJson } from '../lib/errors.ts';
 import { runFollowUps } from '../services/followups.ts';
+import { runDayAlerts } from '../services/dayAlerts.ts';
 import { runWeeklyNotices } from '../services/notices.ts';
 import type { ConversationDeps } from '../services/conversation.ts';
 
@@ -59,8 +60,10 @@ export function internalRoutes(deps: ConversationDeps) {
   });
 
   /** Aviso semanal: o cron da hospedagem chama de hora em hora; cada cliente recebe uma vez por semana. */
-  // Na mesma chamada sai o lembrete do teste grátis (cerca de 20 h depois da oferta).
-  app.post('/notices/run', async (c) => c.json({ ok: true, ...(await runWeeklyNotices(deps)), lembretes: await runFollowUps(deps) }));
+  // Na mesma chamada saem o lembrete do teste grátis (cerca de 20 h depois da oferta) e o lembrete do dia (10 h).
+  app.post('/notices/run', async (c) =>
+    c.json({ ok: true, ...(await runWeeklyNotices(deps)), lembretes: await runFollowUps(deps), dia: await runDayAlerts(deps) }),
+  );
 
   return app;
 }

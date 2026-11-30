@@ -231,17 +231,24 @@ const MAX_LINES_PER_DAY = 6;
  */
 export function weekPlanLines(plan: WeekPlan): string {
   const single = plan.plants.length <= 1;
-  return plan.days
-    .map((d) => {
-      const head = `*${cap(d.weekday)}, ${ddmm(d.date)}*${d.weather ? ` ${ICON[d.weather.kind]} ${d.weather.tMax}°` : ''}`;
-      if (!d.tasks.length) return `${head}: nada a fazer`;
-      if (single) return `${head}: ${d.tasks.map(taskText).join('; ')}`;
-      const lines = d.tasks.slice(0, MAX_LINES_PER_DAY).map((t) => `• ${t.plant}: ${taskText(t)}`);
-      const more = d.tasks.length - MAX_LINES_PER_DAY;
-      if (more > 0) lines.push(`• e mais ${more} na sua área`);
-      return `${head}\n${lines.join('\n')}`;
-    })
-    .join('\n');
+  return plan.days.map((d) => dayLine(d, single)).join('\n');
+}
+
+/** Um dia no mesmo formato da semana ("nada a fazer" quando não há cuidado). */
+export function dayLine(d: PlanDay, single: boolean): string {
+  const head = `*${cap(d.weekday)}, ${ddmm(d.date)}*${d.weather ? ` ${ICON[d.weather.kind]} ${d.weather.tMax}°` : ''}`;
+  if (!d.tasks.length) return `${head}: nada a fazer`;
+  if (single) return `${head}: ${d.tasks.map(taskText).join('; ')}`;
+  const lines = d.tasks.slice(0, MAX_LINES_PER_DAY).map((t) => `• ${t.plant}: ${taskText(t)}`);
+  const more = d.tasks.length - MAX_LINES_PER_DAY;
+  if (more > 0) lines.push(`• e mais ${more} na sua área`);
+  return `${head}\n${lines.join('\n')}`;
+}
+
+/** Os cuidados de um dia em uma linha só, para o parâmetro do modelo da Meta (sem quebra de linha). */
+export function daySummary(d: PlanDay, max = 900): string {
+  const text = d.tasks.map((t) => `${t.plant}: ${taskText(t)}`).join('; ').replace(/\s+/g, ' ');
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
 /** Diz de onde veio o clima, ou que ele não veio (a promessa da oferta não falha em silêncio). */

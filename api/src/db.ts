@@ -236,6 +236,10 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE wa_contacts ADD COLUMN offer_sent_at TEXT;
   ALTER TABLE wa_contacts ADD COLUMN followup_sent_at TEXT;
   `,
+  // v8: lembrete do dia ("tirar do sol hoje"): data do último lembrete enviado, para sair uma vez por dia.
+  `
+  ALTER TABLE customers ADD COLUMN last_day_alert_on TEXT;
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

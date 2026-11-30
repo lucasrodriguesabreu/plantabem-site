@@ -67,6 +67,7 @@ esse arquivo (com o servidor parado, ou usando `sqlite3 .backup`).
 | `WHATSAPP_VERIFY_TOKEN` | vazio | Texto que vocês inventam e repetem na tela do webhook da Meta |
 | `WHATSAPP_GRAPH_VERSION` | `v23.0` | Versão da Graph API |
 | `WHATSAPP_NOTICE_TEMPLATE` | vazio | Modelo (categoria "utilidade") do aviso semanal fora da janela de 24 h: `{{1}}` nome, `{{2}}` resumo. Vazio = só avisa dentro da janela |
+| `WHATSAPP_DAY_ALERT_TEMPLATE` | vazio | Modelo ("utilidade") do lembrete do dia fora da janela de 24 h: `{{1}}` nome, `{{2}}` o que fazer hoje. Vazio = só lembra dentro da janela |
 | `ANTHROPIC_API_KEY` | vazio | Chave da Claude API. Sem ela, a IA não responde e toda conversa vai para a lista "Precisa de pessoa" |
 | `SITE_URL` | `WEB_ORIGIN` | Endereço público do site, usado no link da política de privacidade enviado pelo WhatsApp |
 | `MEDIA_DIR` | `api/data/media` | Onde ficam as fotos recebidas |
@@ -137,6 +138,14 @@ Cliente ──► Meta ──► POST /api/webhooks/whatsapp (HMAC verificado, g
 
   No hPanel → Cron Jobs, de hora em hora. A resposta traz `sent`, `skipped` e `failed`;
   quem falhou é tentado de novo na rodada seguinte.
+- **Lembrete do dia:** `src/services/dayAlerts.ts`, na mesma chamada do cron. Às 10 h (horas
+  de São Paulo; se o cron falhar, tenta até as 18 h), cada assinante cuja semana tem algo para
+  hoje recebe só o dia de hoje, por exemplo "tirar do sol forte" com o aviso de fazer antes de a
+  tarde começar. Dia com "nada a fazer" não gera mensagem. Sai uma vez por dia
+  (`customers.last_day_alert_on`), não repete no domingo (o aviso semanal já trouxe o dia) e
+  respeita `paused_notices`. Dentro da janela de 24 h vai texto; fora dela, o modelo
+  `WHATSAPP_DAY_ALERT_TEMPLATE` (sem modelo, não envia). A resposta do cron traz `dia`
+  com `sent`, `skipped` e `failed`.
 - Fora daqui: o clima da cidade no aviso e a cobrança automática.
 
 ### Configurar o app na Meta
@@ -186,6 +195,9 @@ Em WhatsApp → Gerenciador → Modelos de mensagem, idioma português (BR):
 - **Utilidade** (`WHATSAPP_NOTICE_TEMPLATE`), por exemplo `aviso_semanal`:
   `Oi, {{1}}! Aviso da semana das suas plantas: {{2}}. Quando fizer, é só me contar por aqui.`
   Exemplos para a aprovação: `{{1}}` = Maria, `{{2}}` = Costela: regar (hoje); Samambaia: adubar (qui).
+- **Utilidade** (`WHATSAPP_DAY_ALERT_TEMPLATE`), por exemplo `lembrete_do_dia`:
+  `Oi, {{1}}! Lembrete de hoje para as suas plantas: {{2}}. Quando fizer, é só me contar por aqui.`
+  Exemplos para a aprovação: `{{1}}` = Maria, `{{2}}` = Costela: tirar do sol forte (afastar do vidro e do sol da tarde).
 
 ### Número próprio (produção)
 
