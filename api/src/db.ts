@@ -240,6 +240,12 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE customers ADD COLUMN last_day_alert_on TEXT;
   `,
+  // v9: lembrete de rega com botões ("Já reguei" / "Me lembra mais tarde"): dia do último lembrete
+  // enviado para a rotina e, se o cliente pediu para lembrar depois, quando mandar de novo.
+  `
+  ALTER TABLE reminders ADD COLUMN water_alert_on TEXT;
+  ALTER TABLE reminders ADD COLUMN water_snooze_until TEXT;
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

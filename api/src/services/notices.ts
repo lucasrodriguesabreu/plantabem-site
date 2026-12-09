@@ -142,12 +142,13 @@ export async function sendTemplateAndRecord(
   template: string,
   params: string[],
   title = 'Aviso da semana',
+  quickReplies: string[] = [],
 ): Promise<boolean> {
   const contact = get<{ phone: string }>(deps.db, 'SELECT phone FROM wa_contacts WHERE id = ?', contactId)!;
   let waId: string | null = null;
   let status: 'enviada' | 'falhou' = 'enviada';
   try {
-    waId = (await deps.services.whatsapp.sendTemplate(contact.phone, template, params)).id;
+    waId = (await deps.services.whatsapp.sendTemplate(contact.phone, template, params, undefined, quickReplies)).id;
   } catch (err) {
     console.error(`[aviso] falha ao enviar o modelo para o contato #${contactId}:`, err);
     status = 'falhou';

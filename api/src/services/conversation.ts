@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import { all, get, run, type DB } from '../db.ts';
-import { nowISO, todayISO } from '../lib/dates.ts';
-import { loadWeekPlan, weatherLine, weekPlanLines } from '../lib/weekPlan.ts';
+import { addDays, nowISO, todayISO } from '../lib/dates.ts';
+import { WATER_SNOOZE_MS, completeReminder, ownedWaterReminder, parseWaterPayload } from '../lib/reminders.ts';
+import { ddmm, loadWeekPlan, weatherLine, weekPlanLines } from '../lib/weekPlan.ts';
 import { PLAN_LIST, PLAN_TABLE, PLANS, planPrice, smallestPlanFor, type PlanId } from '../plans.ts';
 import { MAX_MEDIA_BYTES, mimeOf, resolveMedia, saveMedia } from '../lib/media.ts';
 import type { KeyedQueue } from '../lib/queue.ts';
@@ -291,6 +292,34 @@ async function answerPlanChoice(deps: ConversationDeps, contactId: number, planI
   return true;
 }
 
+/**
+ * Toque num botão do lembrete de rega ("Já reguei" / "Me lembra mais tarde"): o servidor responde,
+ * sem a IA. O id do botão vem do cliente, então a rotina só vale se for de uma planta dele.
+ * Devolve false quando não se aplica: aí a conversa segue com a IA.
+ */
+async function answerWaterReply(deps: ConversationDeps, contactId: number, payload: string | null): Promise<boolean> {
+  const reply = parseWaterPayload(payload);
+  if (!reply) return false;
+  const { db } = deps;
+  const contact = loadContact(db, contactId);
+  if (!contact.customerId) return false;
+  const r = ownedWaterReminder(db, contact.customerId, reply.reminderId);
+  if (!r) return false;
+
+  const today = todayISO();
+  if (r.doneAt === today) {
+    await sendAndRecord(deps, contactId, { text: `A rega de hoje de ${r.nickname} já está anotada. 🌱` }, 'ia');
+  } else if (reply.action === 'done') {
+    completeReminder(db, r);
+    const next = r.frequencyDays ? ` A próxima rega fica para ${ddmm(addDays(today, r.frequencyDays))}.` : '';
+    await sendAndRecord(deps, contactId, { text: `Anotado! ${r.nickname} regada hoje. 🌱${next}` }, 'ia');
+  } else {
+    run(db, 'UPDATE reminders SET water_snooze_until = ? WHERE id = ?', new Date(Date.now() + WATER_SNOOZE_MS).toISOString(), r.id);
+    await sendAndRecord(deps, contactId, { text: `Combinado! Volto a te lembrar de ${r.nickname} daqui a umas 2 horas. 💧` }, 'ia');
+  }
+  return true;
+}
+
 async function processMessage(deps: ConversationDeps, messageId: number): Promise<void> {
   const { db, services, config } = deps;
   const msg = get<MessageRow>(db, `SELECT ${MESSAGE_COLS} FROM wa_messages WHERE id = ?`, messageId);
@@ -330,6 +359,9 @@ async function processMessage(deps: ConversationDeps, messageId: number): Promis
         return;
       }
     }
+
+    // Botão do lembrete de rega: o servidor anota ou agenda o novo lembrete, sem gastar a IA.
+    if (msg.type === 'interactive' && (await answerWaterReply(deps, contact.id, msg.payload))) return;
 
     // Botão de plano da oferta: o servidor responde com o link, sem gastar a IA.
     const chosenPlan = msg.type === 'interactive' ? planFromPayload(msg.payload) : null;

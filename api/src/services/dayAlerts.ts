@@ -8,6 +8,7 @@ import { saoPauloClock, sendTemplateAndRecord } from './notices.ts';
  * Lembrete do dia: quando a semana de um assinante tem algo a fazer hoje (ex.: "tirar do sol
  * forte"), manda uma mensagem às 10 h, duas horas antes de a tarde começar. Dia com
  * "nada a fazer" não gera mensagem. Uma vez por dia por cliente (`customers.last_day_alert_on`).
+ * A rega fica de fora quando o lembrete de rega (`waterReminders.ts`) pode ser enviado.
  * Se o cron falhar às 10 h, as rodadas seguintes tentam de novo até as 18 h.
  * Dentro da janela de 24 h da Meta vai texto; fora dela, só o modelo `WHATSAPP_DAY_ALERT_TEMPLATE`.
  * Chamado de hora em hora, junto do aviso semanal (`POST /api/internal/notices/run`).
@@ -73,7 +74,10 @@ export async function runDayAlerts(deps: ConversationDeps, now: Date = new Date(
     if (!windowOpen && !config.dayAlertTemplate) { result.skipped++; continue; }
 
     const plan = await loadWeekPlan(db, services.weather, row.customerId, today);
-    const day = plan.days[0];
+    // A rega tem lembrete próprio, com botões (waterReminders.ts): aqui fica o resto do dia.
+    const waterHandled = windowOpen || !!config.waterAlertTemplate;
+    const planDay = plan.days[0];
+    const day = planDay && waterHandled ? { ...planDay, tasks: planDay.tasks.filter((t) => t.care !== 'rega') } : planDay;
     if (!day || !day.tasks.length) {
       // Nada a fazer hoje: não manda nada (e não tenta de novo nas próximas horas).
       run(db, 'UPDATE customers SET last_day_alert_on = ? WHERE id = ?', today, row.customerId);

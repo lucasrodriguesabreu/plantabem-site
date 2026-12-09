@@ -14,6 +14,8 @@ import { TOOL_DEFINITIONS, contactSnapshot, createToolExecutor, type ToolExecuto
 import { DisabledGoogleAuth } from '../src/services/google.ts';
 import { runFollowUps } from '../src/services/followups.ts';
 import { runDayAlerts } from '../src/services/dayAlerts.ts';
+import { runWaterReminders } from '../src/services/waterReminders.ts';
+import { addDays, todayISO } from '../src/lib/dates.ts';
 import { FixedWeather } from '../src/services/weather.ts';
 import { runWeeklyNotices } from '../src/services/notices.ts';
 import { NoopWhatsAppService } from '../src/services/whatsapp.ts';
@@ -1031,6 +1033,151 @@ describe('cuidados e avisos da semana', () => {
       run(ctx.db, 'UPDATE wa_contacts SET paused_notices = 0 WHERE id = ?', contactId);
       run(ctx.db, 'UPDATE customers SET last_notice_at = ?', TUESDAY.toISOString());
       assert.equal((await runDayAlerts(dayDeps(), TUESDAY)).sent, 0, 'o aviso semanal de hoje já trouxe o dia');
+      assert.equal(ctx.whatsapp.sent.length, 0);
+    });
+  });
+
+  describe('lembrete de rega', () => {
+    // Terça, 10 h em São Paulo.
+    const TUESDAY = new Date('2026-11-24T13:00:00Z');
+    const waterDeps = (waterAlertTemplate = '') => ({
+      db: ctx.db,
+      services: { ...ctx.services, weather: undefined } as never,
+      config: { ...loadConfig({}), waterAlertTemplate },
+      queue: ctx.queue,
+    });
+
+    function seedWater(opts: { inboundAgoHours: number; remindOn?: string; phone?: string }) {
+      const { customerId, contactId } = linkedCustomer(ctx.db, opts.phone ?? PHONE);
+      const plantId = addPlant(ctx.db, customerId, 'Lucinda');
+      run(ctx.db, 'UPDATE wa_contacts SET last_inbound_at = ? WHERE id = ?', new Date(TUESDAY.getTime() - opts.inboundAgoHours * 3600_000).toISOString(), contactId);
+      const reminderId = Number(
+        run(
+          ctx.db,
+          `INSERT INTO reminders (plant_id, type, next_date, frequency_days, created_at) VALUES (?, 'rega', ?, 7, ?)`,
+          plantId, opts.remindOn ?? '2026-11-20', new Date().toISOString(),
+        ).lastInsertRowid,
+      );
+      return { customerId, contactId, plantId, reminderId };
+    }
+    const waterRow = (id: number) =>
+      get<{ alertOn: string | null; snooze: string | null; doneAt: string | null; nextDate: string }>(
+        ctx.db,
+        'SELECT water_alert_on AS alertOn, water_snooze_until AS snooze, done_at AS doneAt, next_date AS nextDate FROM reminders WHERE id = ?',
+        id,
+      )!;
+
+    test('às 10 h manda "NOME, sua planta X precisa ser regada hoje." com os dois botões, uma vez por dia', async () => {
+      const { reminderId } = seedWater({ inboundAgoHours: 2 });
+      assert.equal((await runWaterReminders(waterDeps(), new Date('2026-11-24T12:00:00Z'))).sent, 0, 'antes das 10 h');
+
+      const r = await runWaterReminders(waterDeps(), TUESDAY);
+      assert.equal(r.sent, 1);
+      const m = ctx.whatsapp.sent.at(-1) as { kind: string; text: string; buttons: { id: string; title: string }[] };
+      assert.equal(m.kind, 'buttons');
+      assert.equal(m.text, 'Cliente, sua planta Lucinda precisa ser regada hoje.');
+      assert.deepEqual(m.buttons, [
+        { id: `rega_feita_${reminderId}`, title: 'Já reguei' },
+        { id: `rega_depois_${reminderId}`, title: 'Me lembra mais tarde' },
+      ]);
+      assert.equal(waterRow(reminderId).alertOn, '2026-11-24');
+
+      assert.equal((await runWaterReminders(waterDeps(), new Date(TUESDAY.getTime() + 3600_000))).sent, 0, 'uma vez por dia');
+      assert.equal(ctx.whatsapp.sent.length, 1);
+    });
+
+    test('"Já reguei" anota a rega, agenda a próxima e não chama a IA', async () => {
+      const { reminderId, plantId } = seedWater({ inboundAgoHours: 2 });
+      await runWaterReminders(waterDeps(), TUESDAY);
+      const before = ctx.whatsapp.sent.length;
+      await send(ctx, msg.button(`rega_feita_${reminderId}`, 'Já reguei'));
+
+      const today = todayISO();
+      const row = waterRow(reminderId);
+      assert.equal(row.doneAt, today);
+      assert.equal(row.nextDate, addDays(today, 7));
+      assert.equal(count(ctx.db, `SELECT COUNT(*) AS n FROM plant_records WHERE plant_id = ? AND kind = 'feito' AND title = 'Rega feita'`, plantId), 1);
+      const out = ctx.whatsapp.sent.slice(before) as { kind: string; text: string }[];
+      assert.equal(out.length, 1);
+      assert.match(out[0]!.text, /^Anotado! Lucinda regada hoje\./);
+      assert.equal(ctx.assistant.turns.length, 0, 'a IA não foi chamada');
+
+      // Tocar de novo (mensagem antiga) não anota outra rega.
+      await send(ctx, msg.button(`rega_feita_${reminderId}`, 'Já reguei'));
+      assert.match((ctx.whatsapp.sent.at(-1) as { text: string }).text, /já está anotada/);
+      assert.equal(count(ctx.db, `SELECT COUNT(*) AS n FROM plant_records WHERE plant_id = ? AND kind = 'feito'`, plantId), 1);
+      assert.equal((await runWaterReminders(waterDeps(), new Date(TUESDAY.getTime() + 3600_000))).sent, 0, 'rega feita: sem novo lembrete');
+    });
+
+    test('"Me lembra mais tarde" repete o lembrete 2 horas depois, e de novo se pedir outra vez', async () => {
+      const { reminderId, contactId } = seedWater({ inboundAgoHours: 2 });
+      await runWaterReminders(waterDeps(), TUESDAY);
+      await send(ctx, msg.button(`rega_depois_${reminderId}`, 'Me lembra mais tarde'));
+      assert.match((ctx.whatsapp.sent.at(-1) as { text: string }).text, /daqui a umas 2 horas/);
+      const snooze = Date.parse(waterRow(reminderId).snooze!);
+      assert.ok(Math.abs(snooze - (Date.now() + 2 * 3600_000)) < 60_000, 'agendado para daqui a 2 horas');
+      assert.equal(waterRow(reminderId).doneAt, null, 'não anota a rega');
+      assert.equal(ctx.assistant.turns.length, 0, 'a IA não foi chamada');
+
+      // O relógio do teste é fixo: agenda para as 12 h em São Paulo e fixa a janela da conversa.
+      run(ctx.db, 'UPDATE reminders SET water_snooze_until = ? WHERE id = ?', '2026-11-24T15:00:00.000Z', reminderId);
+      run(ctx.db, 'UPDATE wa_contacts SET last_inbound_at = ? WHERE id = ?', '2026-11-24T13:05:00.000Z', contactId);
+      const sentBefore = ctx.whatsapp.sent.length;
+      assert.equal((await runWaterReminders(waterDeps(), new Date('2026-11-24T14:00:00Z'))).sent, 0, 'ainda não deu 2 horas');
+      const again = await runWaterReminders(waterDeps(), new Date('2026-11-24T15:00:00Z'));
+      assert.equal(again.sent, 1);
+      const m = ctx.whatsapp.sent.at(-1) as { kind: string; text: string; buttons: { id: string }[] };
+      assert.equal(m.kind, 'buttons');
+      assert.equal(m.text, 'Cliente, sua planta Lucinda precisa ser regada hoje.');
+      assert.equal(m.buttons[0]!.id, `rega_feita_${reminderId}`);
+      assert.equal(waterRow(reminderId).snooze, null);
+      assert.equal(ctx.whatsapp.sent.length, sentBefore + 1);
+      assert.equal((await runWaterReminders(waterDeps(), new Date('2026-11-24T16:00:00Z'))).sent, 0, 'sem novo pedido, não repete');
+    });
+
+    test('fora da janela de 24 h: sem modelo não envia; com modelo vão nome, planta e os dois botões', async () => {
+      const { reminderId } = seedWater({ inboundAgoHours: 30 });
+      assert.equal((await runWaterReminders(waterDeps(), TUESDAY)).sent, 0, 'sem modelo');
+      assert.equal(ctx.whatsapp.sent.length, 0);
+      assert.equal((await runWaterReminders(waterDeps('lembrete_de_rega'), TUESDAY)).sent, 1);
+      const t = ctx.whatsapp.sent.at(-1) as { kind: string; name: string; params: string[]; quickReplies: string[] };
+      assert.equal(t.kind, 'template');
+      assert.equal(t.name, 'lembrete_de_rega');
+      assert.deepEqual(t.params, ['Cliente', 'Lucinda']);
+      assert.deepEqual(t.quickReplies, [`rega_feita_${reminderId}`, `rega_depois_${reminderId}`]);
+
+      // O toque no botão do modelo chega como "button" e é tratado igual.
+      await webhook(ctx, envelope([{ from: PHONE, id: 'wamid.QR1', timestamp: '1', type: 'button', button: { text: 'Já reguei', payload: `rega_feita_${reminderId}` } }]));
+      assert.equal(waterRow(reminderId).doneAt, todayISO());
+    });
+
+    test('só pede rega no dia certo: rotina futura, pausado e depois das 18 h (primeiro lembrete) não recebem', async () => {
+      const { contactId, reminderId } = seedWater({ inboundAgoHours: 2, remindOn: '2026-11-27' });
+      assert.equal((await runWaterReminders(waterDeps(), TUESDAY)).sent, 0, 'rega só na sexta');
+      run(ctx.db, `UPDATE reminders SET next_date = '2026-11-20' WHERE id = ?`, reminderId);
+      run(ctx.db, 'UPDATE wa_contacts SET paused_notices = 1 WHERE id = ?', contactId);
+      assert.equal((await runWaterReminders(waterDeps(), TUESDAY)).sent, 0, 'pausado');
+      run(ctx.db, 'UPDATE wa_contacts SET paused_notices = 0 WHERE id = ?', contactId);
+      const evening = new Date('2026-11-24T22:00:00Z'); // 19 h em São Paulo
+      assert.equal((await runWaterReminders(waterDeps(), evening)).sent, 0, 'o primeiro lembrete não sai à noite');
+      assert.equal(ctx.whatsapp.sent.length, 0);
+    });
+
+    test('o id do botão de outra pessoa não vale', async () => {
+      const mine = seedWater({ inboundAgoHours: 2 });
+      const other = seedWater({ inboundAgoHours: 2, phone: '5511922222222' });
+      ctx.assistant.steps.push(async () => 'Não achei esse lembrete. Quer que eu veja suas plantas?');
+      await send(ctx, msg.button(`rega_feita_${other.reminderId}`, 'Já reguei'));
+      assert.equal(waterRow(other.reminderId).doneAt, null);
+      assert.equal(waterRow(mine.reminderId).doneAt, null);
+      assert.equal(count(ctx.db, `SELECT COUNT(*) AS n FROM plant_records WHERE kind = 'feito'`), 0);
+    });
+
+    test('com o lembrete de rega ativo, o lembrete do dia deixa a rega de fora', async () => {
+      seedWater({ inboundAgoHours: 2, remindOn: '2026-11-24' });
+      const r = await runDayAlerts({ ...waterDeps(), config: loadConfig({}) }, TUESDAY);
+      assert.equal(r.sent, 0);
+      assert.equal(r.skipped, 1);
       assert.equal(ctx.whatsapp.sent.length, 0);
     });
   });

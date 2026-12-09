@@ -58,6 +58,12 @@ export interface Config {
    * {{2}} = o que fazer hoje. Vazio = só lembra quem falou com a Plantabem nas últimas 24 h.
    */
   dayAlertTemplate: string;
+  /**
+   * Modelo aprovado na Meta (categoria "utilidade") do lembrete de rega, com {{1}} = nome e {{2}} = planta,
+   * e dois botões de resposta rápida ("Já reguei" e "Me lembra mais tarde"). Vazio = só lembra quem
+   * falou com a Plantabem nas últimas 24 h.
+   */
+  waterAlertTemplate: string;
   /** Só desenvolvimento: escreve o código de acesso no log quando o WhatsApp está desligado. */
   devLoginCodes: boolean;
   /**
@@ -115,6 +121,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     loginTemplate: (env.WHATSAPP_LOGIN_TEMPLATE ?? '').trim(),
     noticeTemplate: (env.WHATSAPP_NOTICE_TEMPLATE ?? '').trim(),
     dayAlertTemplate: (env.WHATSAPP_DAY_ALERT_TEMPLATE ?? '').trim(),
+    waterAlertTemplate: (env.WHATSAPP_WATER_TEMPLATE ?? '').trim(),
     devLoginCodes: env.DEV_LOGIN_CODES === '1',
     weather: { enabled: env.WEATHER !== 'off', apiKey: (env.OPEN_METEO_API_KEY ?? '').trim() },
     signupForm: env.SIGNUP_FORM === 'on',

@@ -68,6 +68,7 @@ esse arquivo (com o servidor parado, ou usando `sqlite3 .backup`).
 | `WHATSAPP_GRAPH_VERSION` | `v23.0` | Versão da Graph API |
 | `WHATSAPP_NOTICE_TEMPLATE` | vazio | Modelo (categoria "utilidade") do aviso semanal fora da janela de 24 h: `{{1}}` nome, `{{2}}` resumo. Vazio = só avisa dentro da janela |
 | `WHATSAPP_DAY_ALERT_TEMPLATE` | vazio | Modelo ("utilidade") do lembrete do dia fora da janela de 24 h: `{{1}}` nome, `{{2}}` o que fazer hoje. Vazio = só lembra dentro da janela |
+| `WHATSAPP_WATER_TEMPLATE` | vazio | Modelo ("utilidade") do lembrete de rega fora da janela de 24 h: `{{1}}` nome, `{{2}}` planta, com dois botões de resposta rápida. Vazio = só lembra dentro da janela |
 | `ANTHROPIC_API_KEY` | vazio | Chave da Claude API. Sem ela, a IA não responde e toda conversa vai para a lista "Precisa de pessoa" |
 | `SITE_URL` | `WEB_ORIGIN` | Endereço público do site, usado no link da política de privacidade enviado pelo WhatsApp |
 | `MEDIA_DIR` | `api/data/media` | Onde ficam as fotos recebidas |
@@ -146,6 +147,19 @@ Cliente ──► Meta ──► POST /api/webhooks/whatsapp (HMAC verificado, g
   respeita `paused_notices`. Dentro da janela de 24 h vai texto; fora dela, o modelo
   `WHATSAPP_DAY_ALERT_TEMPLATE` (sem modelo, não envia). A resposta do cron traz `dia`
   com `sent`, `skipped` e `failed`.
+- **Lembrete de rega:** `src/services/waterReminders.ts`, na mesma chamada do cron. A partir das 10 h
+  (até as 18 h, se o cron falhar), cada assinante recebe uma mensagem por planta que a semana manda
+  regar hoje (rotina vencida ou vencendo hoje; dia de chuva forte ou rega adiantada pelo calor seguem
+  a mesma regra da semana): *"NOME, sua planta X precisa ser regada hoje."*, com os botões **Já reguei**
+  e **Me lembra mais tarde**. "Já reguei" anota a rega na ficha e agenda a próxima (hoje + frequência);
+  "Me lembra mais tarde" repete o lembrete cerca de 2 horas depois (o cron roda de hora em hora; os
+  "mais tarde" voltam até as 22 h e podem ser adiados de novo). Sem resposta, o lembrete não repete no mesmo
+  dia e volta no dia seguinte enquanto a rega continuar atrasada. O estado fica em
+  `reminders.water_alert_on` e `reminders.water_snooze_until`; as respostas aos botões são tratadas
+  sem a IA (`answerWaterReply` em `conversation.ts`). Dentro da janela de 24 h vai texto com botões; fora
+  dela, o modelo `WHATSAPP_WATER_TEMPLATE` com dois botões de resposta rápida (sem modelo, não envia).
+  Com o lembrete de rega ativo, o lembrete do dia deixa a rega de fora. A resposta do cron traz `rega`
+  com `sent`, `skipped` e `failed`.
 - Fora daqui: o clima da cidade no aviso e a cobrança automática.
 
 ### Configurar o app na Meta
@@ -198,6 +212,9 @@ Em WhatsApp → Gerenciador → Modelos de mensagem, idioma português (BR):
 - **Utilidade** (`WHATSAPP_DAY_ALERT_TEMPLATE`), por exemplo `lembrete_do_dia`:
   `Oi, {{1}}! Lembrete de hoje para as suas plantas: {{2}}. Quando fizer, é só me contar por aqui.`
   Exemplos para a aprovação: `{{1}}` = Maria, `{{2}}` = Costela: tirar do sol forte (afastar do vidro e do sol da tarde).
+- **Utilidade** (`WHATSAPP_WATER_TEMPLATE`), por exemplo `lembrete_de_rega`:
+  `{{1}}, sua planta {{2}} precisa ser regada hoje.` com dois botões de **resposta rápida**:
+  `Já reguei` e `Me lembra mais tarde`. Exemplos: `{{1}}` = Maria, `{{2}}` = Costela.
 
 ### Número próprio (produção)
 

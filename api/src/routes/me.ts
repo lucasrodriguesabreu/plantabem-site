@@ -7,6 +7,7 @@ import { all, get, run, transaction, type DB } from '../db.ts';
 import { addDays, nowISO, todayISO } from '../lib/dates.ts';
 import { HttpError, notFound, parseId, parseJson } from '../lib/errors.ts';
 import { PLANT_COLS, REMINDER_COLS, plain } from '../lib/mappers.ts';
+import { completeReminder } from '../lib/reminders.ts';
 import { loadWeekPlan } from '../lib/weekPlan.ts';
 import { MAX_MEDIA_BYTES, deleteMediaFile, mimeOf, resolveMedia, saveMedia, sniffImage } from '../lib/media.ts';
 import { whatsapp as whatsappField } from '../lib/schemas.ts';
@@ -452,19 +453,7 @@ export function meRoutes({ db, config, services }: Deps, limiter: MiddlewareHand
       customerId,
     );
     if (!r) throw notFound('Lembrete');
-    const today = todayISO();
-    const next = r.frequencyDays ? addDays(today, r.frequencyDays) : r.nextDate;
-    const label: Record<string, string> = { rega: 'Rega feita', adubacao: 'Adubação feita', revisao: 'Revisão feita' };
-    transaction(db, () => {
-      run(db, 'UPDATE reminders SET done_at = ?, next_date = ? WHERE id = ?', today, next, id);
-      run(
-        db,
-        `INSERT INTO plant_records (plant_id, kind, title, source, created_at) VALUES (?, 'feito', ?, 'cliente', ?)`,
-        r.plantId,
-        label[r.type] ?? 'Cuidado feito',
-        nowISO(),
-      );
-    });
+    completeReminder(db, r);
     const reminder = get<object>(db, `SELECT ${REMINDER_COLS} FROM reminders r WHERE r.id = ?`, id)!;
     return c.json({ reminder: plain(reminder) });
   });

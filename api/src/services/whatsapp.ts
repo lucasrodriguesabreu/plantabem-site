@@ -28,8 +28,11 @@ export interface WhatsAppService {
   sendText(to: string, text: string): Promise<SendResult>;
   /** Até 3 botões de resposta rápida (consentimento LGPD, confirmações). */
   sendButtons(to: string, text: string, buttons: WaButton[]): Promise<SendResult>;
-  /** Modelo aprovado pela Meta: o único jeito de escrever fora da janela de 24 h. */
-  sendTemplate(to: string, name: string, params: string[], language?: string): Promise<SendResult>;
+  /**
+   * Modelo aprovado pela Meta: o único jeito de escrever fora da janela de 24 h.
+   * `quickReplies`: o que cada botão de resposta rápida do modelo devolve no webhook (`payload`), na ordem dos botões.
+   */
+  sendTemplate(to: string, name: string, params: string[], language?: string, quickReplies?: string[]): Promise<SendResult>;
   markRead(waMessageId: string): Promise<void>;
   downloadMedia(mediaId: string): Promise<{ bytes: Uint8Array; mimeType: string }>;
 }
@@ -47,7 +50,7 @@ export function toWaNumber(digits: string): string {
 export type SentMessage =
   | { kind: 'text'; to: string; text: string }
   | { kind: 'buttons'; to: string; text: string; buttons: WaButton[] }
-  | { kind: 'template'; to: string; name: string; params: string[] };
+  | { kind: 'template'; to: string; name: string; params: string[]; quickReplies: string[] };
 
 export class NoopWhatsAppService implements WhatsAppService {
   /** O que teria sido enviado, em ordem (para os testes conferirem). */
@@ -78,8 +81,8 @@ export class NoopWhatsAppService implements WhatsAppService {
     return { id: null };
   }
 
-  async sendTemplate(to: string, name: string, params: string[]): Promise<SendResult> {
-    this.sent.push({ kind: 'template', to, name, params });
+  async sendTemplate(to: string, name: string, params: string[], _language?: string, quickReplies: string[] = []): Promise<SendResult> {
+    this.sent.push({ kind: 'template', to, name, params, quickReplies });
     this.log(`modelo "${name}" para ${maskPhone(to)}`);
     return { id: null };
   }
@@ -176,15 +179,13 @@ export class CloudApiWhatsAppService implements WhatsAppService {
     });
   }
 
-  sendTemplate(to: string, name: string, params: string[], language = 'pt_BR') {
-    return this.send(to, {
-      type: 'template',
-      template: {
-        name,
-        language: { code: language },
-        components: params.length ? [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) }] : [],
-      },
+  sendTemplate(to: string, name: string, params: string[], language = 'pt_BR', quickReplies: string[] = []) {
+    const components: Record<string, unknown>[] = [];
+    if (params.length) components.push({ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) });
+    quickReplies.forEach((payload, index) => {
+      components.push({ type: 'button', sub_type: 'quick_reply', index: String(index), parameters: [{ type: 'payload', payload }] });
     });
+    return this.send(to, { type: 'template', template: { name, language: { code: language }, components } });
   }
 
   async markRead(waMessageId: string): Promise<void> {
