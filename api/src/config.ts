@@ -50,18 +50,18 @@ export interface Config {
   loginTemplate: string;
   /**
    * Modelo aprovado na Meta (categoria "utilidade") do aviso semanal, com {{1}} = nome
-   * e {{2}} = resumo da semana. Vazio = só avisa quem falou com a Plantabem nas últimas 24 h.
+   * e {{2}} = resumo da semana. Sem a variável, `aviso_semanal`; `off` = só avisa quem falou nas últimas 24 h.
    */
   noticeTemplate: string;
   /**
    * Modelo aprovado na Meta (categoria "utilidade") do lembrete do dia, com {{1}} = nome e
-   * {{2}} = o que fazer hoje. Vazio = só lembra quem falou com a Plantabem nas últimas 24 h.
+   * {{2}} = o que fazer hoje. Sem a variável, `lembrete_do_dia`; `off` = só lembra quem falou nas últimas 24 h.
    */
   dayAlertTemplate: string;
   /**
    * Modelo aprovado na Meta (categoria "utilidade") do lembrete de rega, com {{1}} = nome e {{2}} = planta,
-   * e dois botões de resposta rápida ("Já reguei" e "Me lembra mais tarde"). Vazio = só lembra quem
-   * falou com a Plantabem nas últimas 24 h.
+   * e dois botões de resposta rápida ("Já reguei" e "Me lembra mais tarde"). Sem a variável,
+   * `lembrete_de_rega`; `off` = só lembra quem falou nas últimas 24 h.
    */
   waterAlertTemplate: string;
   /** Só desenvolvimento: escreve o código de acesso no log quando o WhatsApp está desligado. */
@@ -89,6 +89,19 @@ export interface Config {
     /** Confere a chamada de volta do app financeiro ao confirmar um pagamento (header x-internal-key). */
     internalApiKey: string;
   };
+}
+
+/**
+ * Nomes dos modelos de "utilidade" aprovados na Meta. Valem quando a variável não foi preenchida:
+ * sem modelo, quem não falou com a Plantabem nas últimas 24 h ficava sem aviso nenhum, em silêncio.
+ */
+export const DEFAULT_TEMPLATES = { notice: 'aviso_semanal', dayAlert: 'lembrete_do_dia', water: 'lembrete_de_rega' } as const;
+
+/** Variável vazia ou ausente = nome padrão; `off` (ou `0`, `false`) = sem modelo. */
+export function templateName(value: string | undefined, fallback: string): string {
+  const v = (value ?? '').trim();
+  if (!v) return fallback;
+  return /^(off|0|false|nao|não)$/i.test(v) ? '' : v;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -119,9 +132,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     signupTicketSecret: (env.SIGNUP_TICKET_SECRET ?? '').trim() || crypto.randomBytes(32).toString('hex'),
     usdBrl: Number(env.USD_BRL) || 5.5,
     loginTemplate: (env.WHATSAPP_LOGIN_TEMPLATE ?? '').trim(),
-    noticeTemplate: (env.WHATSAPP_NOTICE_TEMPLATE ?? '').trim(),
-    dayAlertTemplate: (env.WHATSAPP_DAY_ALERT_TEMPLATE ?? '').trim(),
-    waterAlertTemplate: (env.WHATSAPP_WATER_TEMPLATE ?? '').trim(),
+    noticeTemplate: templateName(env.WHATSAPP_NOTICE_TEMPLATE, DEFAULT_TEMPLATES.notice),
+    dayAlertTemplate: templateName(env.WHATSAPP_DAY_ALERT_TEMPLATE, DEFAULT_TEMPLATES.dayAlert),
+    waterAlertTemplate: templateName(env.WHATSAPP_WATER_TEMPLATE, DEFAULT_TEMPLATES.water),
     devLoginCodes: env.DEV_LOGIN_CODES === '1',
     weather: { enabled: env.WEATHER !== 'off', apiKey: (env.OPEN_METEO_API_KEY ?? '').trim() },
     signupForm: env.SIGNUP_FORM === 'on',

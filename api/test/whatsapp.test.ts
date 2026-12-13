@@ -970,7 +970,8 @@ describe('cuidados e avisos da semana', () => {
     const dayDeps = (dayAlertTemplate = '', weather?: FixedWeather) => ({
       db: ctx.db,
       services: { ...ctx.services, weather } as never,
-      config: { ...loadConfig({}), dayAlertTemplate },
+      // Sem o modelo de rega, a rega fica no lembrete do dia (com ele, sai no lembrete próprio).
+      config: { ...loadConfig({}), dayAlertTemplate, waterAlertTemplate: '' },
       queue: ctx.queue,
     });
 
@@ -1003,6 +1004,13 @@ describe('cuidados e avisos da semana', () => {
       const again = await runDayAlerts(dayDeps('', hot), new Date(TUESDAY.getTime() + 3600_000));
       assert.equal(again.sent, 0, 'uma vez por dia');
       assert.equal(ctx.whatsapp.sent.length, 1);
+    });
+
+    test('cadastro do site sem conversa ligada: liga a conversa do número e lembra', async () => {
+      const { customerId, contactId } = seedDay({ inboundAgoHours: 30, remindOn: '2026-11-24' });
+      run(ctx.db, 'UPDATE wa_contacts SET customer_id = NULL WHERE id = ?', contactId);
+      assert.equal((await runDayAlerts(dayDeps('lembrete_do_dia'), TUESDAY)).sent, 1);
+      assert.equal(get<{ c: number }>(ctx.db, 'SELECT customer_id AS c FROM wa_contacts WHERE id = ?', contactId)!.c, customerId);
     });
 
     test('dia com nada a fazer não gera mensagem', async () => {
@@ -1191,5 +1199,18 @@ describe('cuidados e avisos da semana', () => {
     const res = await app.request('/api/internal/notices/run', { method: 'POST', headers: { 'x-internal-key': 'chave-do-cron' } });
     assert.equal(res.status, 200);
     assert.equal(typeof (await res.json()).sent, 'number');
+  });
+});
+
+describe('nomes dos modelos de aviso', () => {
+  test('sem a variável, vale o nome padrão; off desliga; nome preenchido vale', () => {
+    const empty = loadConfig({});
+    assert.equal(empty.noticeTemplate, 'aviso_semanal');
+    assert.equal(empty.dayAlertTemplate, 'lembrete_do_dia');
+    assert.equal(empty.waterAlertTemplate, 'lembrete_de_rega');
+    const set = loadConfig({ WHATSAPP_NOTICE_TEMPLATE: ' outro_aviso ', WHATSAPP_DAY_ALERT_TEMPLATE: 'off', WHATSAPP_WATER_TEMPLATE: '' });
+    assert.equal(set.noticeTemplate, 'outro_aviso');
+    assert.equal(set.dayAlertTemplate, '');
+    assert.equal(set.waterAlertTemplate, 'lembrete_de_rega');
   });
 });

@@ -1,4 +1,5 @@
-import { all, run } from '../db.ts';
+import { all, get, run } from '../db.ts';
+import { findWaContactByPhone } from './assistantTools.ts';
 import { todayISO } from '../lib/dates.ts';
 import { dayLine, daySummary, loadWeekPlan, type PlanDay } from '../lib/weekPlan.ts';
 import { sendAndRecord, type ConversationDeps } from './conversation.ts';
@@ -27,8 +28,10 @@ export interface DayAlertResult {
 type Row = {
   customerId: number;
   name: string;
-  contactId: number;
+  whatsapp: string;
+  contactId: number | null;
   lastInboundAt: string | null;
+  paused: number | null;
   lastNoticeAt: string | null;
   lastAlertOn: string | null;
 };
@@ -55,10 +58,10 @@ export async function runDayAlerts(deps: ConversationDeps, now: Date = new Date(
 
   const rows = all<Row>(
     db,
-    `SELECT cu.id AS customerId, cu.name, w.id AS contactId, w.last_inbound_at AS lastInboundAt,
-            cu.last_notice_at AS lastNoticeAt, cu.last_day_alert_on AS lastAlertOn
-       FROM customers cu JOIN wa_contacts w ON w.customer_id = cu.id
-      WHERE cu.status = 'ativo' AND w.paused_notices = 0
+    `SELECT cu.id AS customerId, cu.name, cu.whatsapp, w.id AS contactId, w.last_inbound_at AS lastInboundAt,
+            w.paused_notices AS paused, cu.last_notice_at AS lastNoticeAt, cu.last_day_alert_on AS lastAlertOn
+       FROM customers cu LEFT JOIN wa_contacts w ON w.customer_id = cu.id
+      WHERE cu.status = 'ativo'
       ORDER BY cu.id, w.id`,
   );
 
@@ -70,7 +73,27 @@ export async function runDayAlerts(deps: ConversationDeps, now: Date = new Date(
     // O aviso semanal de hoje já trouxe o dia de hoje.
     if (row.lastNoticeAt && todayISO(new Date(row.lastNoticeAt)) === today) { result.skipped++; continue; }
 
-    const windowOpen = row.lastInboundAt ? now.getTime() - Date.parse(row.lastInboundAt) < WINDOW_MS : false;
+    // Cadastro do site sem conversa ligada: liga a conversa que já existe com o número. Sem conversa
+    // nenhuma, o lembrete não cria contato (o aviso de domingo e o de rega criam).
+    let contactId = row.contactId;
+    let lastInboundAt = row.lastInboundAt;
+    let paused = row.paused;
+    if (contactId === null) {
+      const existing = findWaContactByPhone(db, row.whatsapp);
+      if (!existing || (existing.customerId !== null && existing.customerId !== row.customerId)) { result.skipped++; continue; }
+      run(db, 'UPDATE wa_contacts SET customer_id = ? WHERE id = ?', row.customerId, existing.id);
+      const linked = get<{ lastInboundAt: string | null; paused: number }>(
+        db,
+        'SELECT last_inbound_at AS lastInboundAt, paused_notices AS paused FROM wa_contacts WHERE id = ?',
+        existing.id,
+      )!;
+      contactId = existing.id;
+      lastInboundAt = linked.lastInboundAt;
+      paused = linked.paused;
+    }
+    if (paused) { result.skipped++; continue; }
+
+    const windowOpen = lastInboundAt ? now.getTime() - Date.parse(lastInboundAt) < WINDOW_MS : false;
     if (!windowOpen && !config.dayAlertTemplate) { result.skipped++; continue; }
 
     const plan = await loadWeekPlan(db, services.weather, row.customerId, today);
@@ -87,8 +110,8 @@ export async function runDayAlerts(deps: ConversationDeps, now: Date = new Date(
 
     const firstName = row.name.trim().split(/\s+/)[0] || 'tudo bem';
     const ok = windowOpen
-      ? (await sendAndRecord(deps, row.contactId, { text: dayAlertText(firstName, day, plan.plants.length) }, 'ia')).ok
-      : await sendTemplateAndRecord(deps, row.contactId, config.dayAlertTemplate, [firstName, daySummary(day)], 'Lembrete de hoje');
+      ? (await sendAndRecord(deps, contactId, { text: dayAlertText(firstName, day, plan.plants.length) }, 'ia')).ok
+      : await sendTemplateAndRecord(deps, contactId, config.dayAlertTemplate, [firstName, daySummary(day)], 'Lembrete de hoje');
     if (ok) {
       run(db, 'UPDATE customers SET last_day_alert_on = ? WHERE id = ?', today, row.customerId);
       result.sent++;

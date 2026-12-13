@@ -32,6 +32,13 @@ const app = createApp({ db, config });
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.info(`Plantabem API ouvindo em http://localhost:${info.port} (banco: ${config.dbPath})`);
   if (config.staticDir) console.info(`Servindo o site de ${config.staticDir}`);
+  const offTemplates = [
+    ['WHATSAPP_NOTICE_TEMPLATE (aviso semanal)', config.noticeTemplate],
+    ['WHATSAPP_DAY_ALERT_TEMPLATE (lembrete do dia)', config.dayAlertTemplate],
+    ['WHATSAPP_WATER_TEMPLATE (lembrete de rega)', config.waterAlertTemplate],
+  ].filter(([, v]) => !v).map(([k]) => k);
+  if (offTemplates.length) console.warn(`Modelos desligados, só chegam a quem falou nas últimas 24 h: ${offTemplates.join(', ')}`);
+  console.info(`Modelos do WhatsApp: aviso "${config.noticeTemplate}", dia "${config.dayAlertTemplate}", rega "${config.waterAlertTemplate}"`);
   if (!config.webOrigin) console.warn('WEB_ORIGIN vazio: CORS desativado (o front precisa estar na mesma origem).');
 });
 
