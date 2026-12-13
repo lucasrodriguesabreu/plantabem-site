@@ -246,7 +246,7 @@ export function dayLine(d: PlanDay, single: boolean): string {
 }
 
 /** Os cuidados de um dia em uma linha só, para o parâmetro do modelo da Meta (sem quebra de linha). */
-export function daySummary(d: PlanDay, max = 900): string {
+export function daySummary(d: PlanDay, max = 700): string {
   const text = d.tasks.map((t) => `${t.plant}: ${taskText(t)}`).join('; ').replace(/\s+/g, ' ');
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
@@ -259,7 +259,7 @@ export function weatherLine(plan: WeekPlan): string {
 }
 
 /** Uma linha só, para o parâmetro do modelo da Meta (sem quebra de linha). */
-export function weekPlanSummary(plan: WeekPlan, max = 900): string {
+export function weekPlanSummary(plan: WeekPlan, max = 700): string {
   const parts = plan.days
     .filter((d) => d.tasks.length)
     .map((d) => `${d.short} ${ddmm(d.date)}: ${d.tasks.map((t) => `${t.plant} ${t.label}`).join(', ')}`);

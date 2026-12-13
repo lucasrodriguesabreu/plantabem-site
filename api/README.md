@@ -66,9 +66,9 @@ esse arquivo (com o servidor parado, ou usando `sqlite3 .backup`).
 | `WHATSAPP_APP_SECRET` | vazio | Chave secreta do app na Meta: valida o `X-Hub-Signature-256` do webhook. Sem ela, o webhook responde 503 |
 | `WHATSAPP_VERIFY_TOKEN` | vazio | Texto que vocês inventam e repetem na tela do webhook da Meta |
 | `WHATSAPP_GRAPH_VERSION` | `v23.0` | Versão da Graph API |
-| `WHATSAPP_NOTICE_TEMPLATE` | vazio | Modelo (categoria "utilidade") do aviso semanal fora da janela de 24 h: `{{1}}` nome, `{{2}}` resumo. Vazio = só avisa dentro da janela |
-| `WHATSAPP_DAY_ALERT_TEMPLATE` | vazio | Modelo ("utilidade") do lembrete do dia fora da janela de 24 h: `{{1}}` nome, `{{2}}` o que fazer hoje. Vazio = só lembra dentro da janela |
-| `WHATSAPP_WATER_TEMPLATE` | vazio | Modelo ("utilidade") do lembrete de rega fora da janela de 24 h: `{{1}}` nome, `{{2}}` planta, com dois botões de resposta rápida. Vazio = só lembra dentro da janela |
+| `WHATSAPP_NOTICE_TEMPLATE` | `aviso_semanal` | Modelo (categoria "utilidade") do aviso semanal fora da janela de 24 h: `{{1}}` nome, `{{2}}` resumo. `off` = só avisa dentro da janela |
+| `WHATSAPP_DAY_ALERT_TEMPLATE` | `lembrete_do_dia` | Modelo ("utilidade") do lembrete do dia fora da janela de 24 h: `{{1}}` nome, `{{2}}` o que fazer hoje. `off` = só lembra dentro da janela |
+| `WHATSAPP_WATER_TEMPLATE` | `lembrete_de_rega` | Modelo ("utilidade") do lembrete de rega fora da janela de 24 h: `{{1}}` nome, `{{2}}` planta, com dois botões de resposta rápida. `off` = só lembra dentro da janela |
 | `ANTHROPIC_API_KEY` | vazio | Chave da Claude API. Sem ela, a IA não responde e toda conversa vai para a lista "Precisa de pessoa" |
 | `SITE_URL` | `WEB_ORIGIN` | Endereço público do site, usado no link da política de privacidade enviado pelo WhatsApp |
 | `MEDIA_DIR` | `api/data/media` | Onde ficam as fotos recebidas |
@@ -129,7 +129,7 @@ Cliente ──► Meta ──► POST /api/webhooks/whatsapp (HMAC verificado, g
 - **Aviso semanal:** `src/services/notices.ts`. No dia escolhido pelo cliente (a partir
   das 9 h, horário de São Paulo), manda os cuidados da semana, uma vez por semana. Dentro
   da janela de 24 h vai texto completo; fora dela, o modelo `WHATSAPP_NOTICE_TEMPLATE`
-  (`{{1}}` nome, `{{2}}` resumo em uma linha; sem modelo, não envia). Quem pediu para
+  (`{{1}}` nome, `{{2}}` resumo em uma linha; padrão `aviso_semanal`, `off` não envia). Quem pediu para
   pausar (`paused_notices`) e quem não está ativo ficam de fora. Quem dispara é um cron
   da hospedagem (a Hostinger desliga o app parado, então não há agendador interno):
 
@@ -145,7 +145,7 @@ Cliente ──► Meta ──► POST /api/webhooks/whatsapp (HMAC verificado, g
   tarde começar. Dia com "nada a fazer" não gera mensagem. Sai uma vez por dia
   (`customers.last_day_alert_on`), não repete no domingo (o aviso semanal já trouxe o dia) e
   respeita `paused_notices`. Dentro da janela de 24 h vai texto; fora dela, o modelo
-  `WHATSAPP_DAY_ALERT_TEMPLATE` (sem modelo, não envia). A resposta do cron traz `dia`
+  `WHATSAPP_DAY_ALERT_TEMPLATE` (padrão `lembrete_do_dia`; `off` não envia). A resposta do cron traz `dia`
   com `sent`, `skipped` e `failed`.
 - **Lembrete de rega:** `src/services/waterReminders.ts`, na mesma chamada do cron. A partir das 10 h
   (até as 18 h, se o cron falhar), cada assinante recebe uma mensagem por planta que a semana manda
@@ -157,7 +157,7 @@ Cliente ──► Meta ──► POST /api/webhooks/whatsapp (HMAC verificado, g
   dia e volta no dia seguinte enquanto a rega continuar atrasada. O estado fica em
   `reminders.water_alert_on` e `reminders.water_snooze_until`; as respostas aos botões são tratadas
   sem a IA (`answerWaterReply` em `conversation.ts`). Dentro da janela de 24 h vai texto com botões; fora
-  dela, o modelo `WHATSAPP_WATER_TEMPLATE` com dois botões de resposta rápida (sem modelo, não envia).
+  dela, o modelo `WHATSAPP_WATER_TEMPLATE` com dois botões de resposta rápida (padrão `lembrete_de_rega`; `off` não envia).
   Com o lembrete de rega ativo, o lembrete do dia deixa a rega de fora. A resposta do cron traz `rega`
   com `sent`, `skipped` e `failed`.
 - Fora daqui: o clima da cidade no aviso e a cobrança automática.
