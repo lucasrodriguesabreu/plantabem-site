@@ -129,7 +129,8 @@ Cliente ──► Meta ──► POST /api/webhooks/whatsapp (HMAC verificado, g
 - **Aviso semanal:** `src/services/notices.ts`. No dia escolhido pelo cliente (a partir
   das 9 h, horário de São Paulo), manda os cuidados da semana, uma vez por semana. Dentro
   da janela de 24 h vai texto completo; fora dela, o modelo `WHATSAPP_NOTICE_TEMPLATE`
-  (`{{1}}` nome, `{{2}}` resumo em uma linha; padrão `aviso_semanal`, `off` não envia). Quem pediu para
+  (`{{1}}` nome, `{{2}}` resumo em uma linha; padrão `aviso_semanal`, `off` não envia), usado só enquanto o
+  modelo em blocos `semana_por_cuidado` não estiver aprovado (ver "Modelos em blocos"). Quem pediu para
   pausar (`paused_notices`) e quem não está ativo ficam de fora. Quem dispara é um cron
   da hospedagem (a Hostinger desliga o app parado, então não há agendador interno):
 
@@ -145,7 +146,7 @@ Cliente ──► Meta ──► POST /api/webhooks/whatsapp (HMAC verificado, g
   tarde começar. Dia com "nada a fazer" não gera mensagem. Sai uma vez por dia
   (`customers.last_day_alert_on`), não repete no domingo (o aviso semanal já trouxe o dia) e
   respeita `paused_notices`. Dentro da janela de 24 h vai texto; fora dela, o modelo
-  `WHATSAPP_DAY_ALERT_TEMPLATE` (padrão `lembrete_do_dia`; `off` não envia). A resposta do cron traz `dia`
+  `WHATSAPP_DAY_ALERT_TEMPLATE` (padrão `lembrete_do_dia`; `off` não envia), depois de tentar `cuidado_do_dia_1` a `_3` (um bloco por cuidado). A resposta do cron traz `dia`
   com `sent`, `skipped` e `failed`.
 - **Lembrete de rega:** `src/services/waterReminders.ts`, na mesma chamada do cron. A partir das 10 h
   (até as 18 h, se o cron falhar), cada assinante recebe uma mensagem por planta que a semana manda
@@ -215,6 +216,78 @@ Em WhatsApp → Gerenciador → Modelos de mensagem, idioma português (BR):
 - **Utilidade** (`WHATSAPP_WATER_TEMPLATE`), por exemplo `lembrete_de_rega`:
   `{{1}}, sua planta {{2}} precisa ser regada hoje.` com dois botões de **resposta rápida**:
   `Já reguei` e `Me lembra mais tarde`. Exemplos: `{{1}}` = Maria, `{{2}}` = Costela.
+
+#### Modelos em blocos (os que o sistema prefere)
+
+A Meta não aceita quebra de linha dentro de uma variável, então a separação dos assuntos fica no texto
+fixo do modelo. Cadastre estes quatro, categoria **Utilidade**, idioma português (BR), com o nome e o texto
+exatamente iguais (o texto vive em `src/services/templates.ts`; um teste confere se está igual aqui).
+Não precisa mudar variável nenhuma na hospedagem: o sistema tenta o modelo em blocos primeiro e, enquanto
+ele não estiver aprovado, usa o antigo (`aviso_semanal` / `lembrete_do_dia`). Não apague os antigos.
+
+**`semana_por_cuidado`**
+
+```text
+Olá, {{1}}. Estes são os cuidados agendados na sua assinatura Plantabem para a semana de {{2}}:
+
+💧 *Rega, só se a terra estiver seca*
+{{3}}
+
+⛅ *Sol, frio e chuva*
+{{4}}
+
+🌱 *Adubação*
+{{5}}
+
+🔎 *Olhar folhas e pragas*
+{{6}}
+
+Responda a esta mensagem quando concluir algum deles.
+```
+
+Exemplos: `{{1}}` = Maria, `{{2}}` = 20/12 a 26/12, `{{3}}` = Costela e Jiboia (segunda), `{{4}}` = Tirar do sol forte: Costela (segunda a sexta), `{{5}}` = Costela (quarta), `{{6}}` = Jiboia (terça).
+
+**`cuidado_do_dia_1`**
+
+```text
+Olá, {{1}}. Este é o cuidado agendado para hoje na sua assinatura Plantabem:
+
+{{2}}
+
+Responda a esta mensagem quando concluir.
+```
+
+Exemplos: `{{1}}` = Maria, `{{2}}` = ☀️ Tirar do sol forte: Costela (afastar do vidro e do sol da tarde).
+
+**`cuidado_do_dia_2`**
+
+```text
+Olá, {{1}}. Estes são os cuidados agendados para hoje na sua assinatura Plantabem:
+
+{{2}}
+
+{{3}}
+
+Responda a esta mensagem quando concluir algum deles.
+```
+
+Exemplos: `{{1}}` = Maria, `{{2}}` = ☀️ Tirar do sol forte: Costela (afastar do vidro e do sol da tarde), `{{3}}` = 🌱 Adubar: Jiboia (com a terra úmida, logo depois de regar).
+
+**`cuidado_do_dia_3`**
+
+```text
+Olá, {{1}}. Estes são os cuidados agendados para hoje na sua assinatura Plantabem:
+
+{{2}}
+
+{{3}}
+
+{{4}}
+
+Responda a esta mensagem quando concluir algum deles.
+```
+
+Exemplos: `{{1}}` = Maria, `{{2}}` = ☀️ Tirar do sol forte: Costela (afastar do vidro e do sol da tarde), `{{3}}` = 🌱 Adubar: Jiboia (com a terra úmida, logo depois de regar), `{{4}}` = 🔎 Olhar folhas e pragas: Costela (frente e verso das folhas e a base do caule).
 
 ### Número próprio (produção)
 

@@ -150,9 +150,9 @@ function contextText(db: DB, contactId: number): string {
 function consentPrompt(siteUrl: string): { text: string; buttons: WaButton[] } {
   return {
     text:
-      'Oi! Eu sou a assistente da Plantabem, uma *inteligência artificial* que acompanha suas plantas. ' +
+      'Oi! Eu sou a assistente da Plantabem, uma *inteligência artificial* que acompanha suas plantas. 🌿\n\n' +
       'Quando precisar, uma das sócias assume a conversa.\n\n' +
-      'Para ver suas fotos e guardar a ficha das plantas, preciso do seu aceite à nossa política de privacidade: ' +
+      'Para ver suas fotos e guardar a ficha das plantas, preciso do seu aceite à nossa política de privacidade:\n' +
       `${siteUrl}/privacidade\n\nVocê pode pedir para apagar seus dados quando quiser.`,
     buttons: [
       { id: CONSENT_ACCEPT, title: 'Aceito' },
@@ -162,10 +162,10 @@ function consentPrompt(siteUrl: string): { text: string; buttons: WaButton[] } {
 }
 
 const ONLY_TEXT_AND_PHOTO =
-  'Por enquanto eu entendo só texto e foto. Pode me mandar por escrito ou uma foto da planta? 🌿';
+  'Por enquanto eu entendo só texto e foto. 🌿\n\nPode me mandar por escrito ou uma foto da planta?';
 const FALLBACK_ERROR =
-  'Tive um problema para responder agora. Já avisei a equipe, e uma das sócias continua com você por aqui.';
-const PHOTO_TOO_BIG = 'Essa foto ficou grande demais para eu abrir. Pode mandar de novo, de preferência pelo próprio WhatsApp, sem enviar como documento? 🌿';
+  'Tive um problema para responder agora.\n\nJá avisei a equipe, e uma das sócias continua com você por aqui.';
+const PHOTO_TOO_BIG = 'Essa foto ficou grande demais para eu abrir. 🌿\n\nPode mandar de novo pelo próprio WhatsApp, sem enviar como documento?';
 const HANDOFF_NOTICE = 'Vou passar sua mensagem para uma das sócias, que continua com você por aqui.';
 
 const PHOTO_WINDOW_MS = 30 * 60 * 1000;
@@ -216,7 +216,7 @@ export async function weekMessage(
   const whose = names.length === 1 ? `da ${names[0]}` : 'das suas plantas';
   const title = plan.trial ? `*Os próximos ${plan.days.length} dias ${whose}* 🌿` : `*A semana ${whose}* 🌿`;
   const where = weatherLine(plan) ? `\n${weatherLine(plan)}` : '';
-  const area = `O porquê de cada cuidado fica na sua área: ${deps.config.siteUrl}/minha-area`;
+  const area = `O porquê de cada cuidado fica na sua área:\n${deps.config.siteUrl}/minha-area`;
   return { text: `${title}${where}\n\n${weekPlanLines(plan)}\n\n${area}`, offer: plan.trial };
 }
 
@@ -230,7 +230,7 @@ const PLAN_BUTTON_PREFIX = 'plano_';
  */
 export function planOffer(intro?: string): { text: string; buttons: WaButton[] } {
   const lines = PLAN_LIST.map((pl) => `• *${pl.name}*: R$ ${reais(pl.prices.mensal)} por mês, cadastra até ${pl.maxPlants} plantas`);
-  const head = 'A semana completa, dia a dia e ajustada ao clima, chega todo domingo para quem assina, sem fidelidade. Escolha o seu plano:';
+  const head = 'Quem assina recebe todo domingo a *semana completa*, dia a dia e ajustada ao clima. Sem fidelidade.\n\nEscolha o seu plano:';
   return {
     text: [intro, head, lines.join('\n')].filter(Boolean).join('\n\n'),
     buttons: PLAN_LIST.map((pl) => ({ id: `${PLAN_BUTTON_PREFIX}${pl.id}`, title: `${pl.name} · R$ ${reais(pl.prices.mensal)}` })),
@@ -262,8 +262,8 @@ async function answerPlanChoice(deps: ConversationDeps, contactId: number, planI
     const next = smallestPlanFor(plants);
     if (!next) return false;
     const text =
-      `O plano ${plan.name} cadastra até ${plan.maxPlants} plantas e você já tem ${plants}. ` +
-      `O plano ${next.name} (R$ ${reais(next.prices.mensal)} por mês, até ${next.maxPlants} plantas) serve para você.`;
+      `O plano ${plan.name} cadastra até ${plan.maxPlants} plantas e você já tem ${plants}.\n\n` +
+      `Para você serve o plano *${next.name}*:\n• R$ ${reais(next.prices.mensal)} por mês\n• até ${next.maxPlants} plantas`;
     await sendAndRecord(deps, contactId, { text }, 'ia');
     return true;
   }
@@ -282,12 +282,12 @@ async function answerPlanChoice(deps: ConversationDeps, contactId: number, planI
   } catch (err) {
     console.error(`[pagamento] sem link para o cliente #${contact.customerId}:`, err);
   }
-  const head = `Plano ${plan.name}: R$ ${reais(amount)} por mês, cadastra até ${plan.maxPlants} plantas, sem fidelidade.`;
+  const head = `*Plano ${plan.name}*\n• R$ ${reais(amount)} por mês\n• até ${plan.maxPlants} plantas\n• sem fidelidade`;
   if (url) {
-    await sendAndRecord(deps, contactId, { text: `${head}\nPara assinar: ${url}` }, 'ia');
+    await sendAndRecord(deps, contactId, { text: `${head}\n\nPara assinar:\n${url}` }, 'ia');
   } else {
     run(db, `UPDATE wa_contacts SET needs_human = 1, handoff_reason = COALESCE(handoff_reason, 'link de pagamento indisponível') WHERE id = ?`, contactId);
-    await sendAndRecord(deps, contactId, { text: `${head}\nO link de pagamento não saiu agora. Já avisei a equipe, e uma das sócias envia por aqui.` }, 'ia');
+    await sendAndRecord(deps, contactId, { text: `${head}\n\nO link de pagamento não saiu agora. Já avisei a equipe, e uma das sócias envia por aqui.` }, 'ia');
   }
   return true;
 }
@@ -311,7 +311,7 @@ async function answerWaterReply(deps: ConversationDeps, contactId: number, paylo
     await sendAndRecord(deps, contactId, { text: `A rega de hoje de ${r.nickname} já está anotada. 🌱` }, 'ia');
   } else if (reply.action === 'done') {
     completeReminder(db, r);
-    const next = r.frequencyDays ? ` A próxima rega fica para ${ddmm(addDays(today, r.frequencyDays))}.` : '';
+    const next = r.frequencyDays ? `\n\nPróxima rega: ${ddmm(addDays(today, r.frequencyDays))}.` : '';
     await sendAndRecord(deps, contactId, { text: `Anotado! ${r.nickname} regada hoje. 🌱${next}` }, 'ia');
   } else {
     run(db, 'UPDATE reminders SET water_snooze_until = ? WHERE id = ?', new Date(Date.now() + WATER_SNOOZE_MS).toISOString(), r.id);
@@ -349,7 +349,7 @@ async function processMessage(deps: ConversationDeps, messageId: number): Promis
         await sendAndRecord(
           deps,
           contact.id,
-          { text: 'Tudo bem! Sem o aceite eu não consigo ver suas fotos nem guardar nada. Se mudar de ideia, é só mandar um oi.' },
+          { text: 'Tudo bem! Sem o aceite eu não consigo ver suas fotos nem guardar nada.\n\nSe mudar de ideia, é só mandar um oi.' },
           'ia',
         );
         return;

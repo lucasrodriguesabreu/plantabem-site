@@ -4,14 +4,16 @@ import { loadWeekPlan, weatherLine, weekPlanLines, weekPlanSummary, ddmm, type W
 import { WEEKDAYS, type Weekday } from '../types.ts';
 import { findWaContactByPhone } from './assistantTools.ts';
 import { sendAndRecord, type ConversationDeps } from './conversation.ts';
-import { toWaNumber } from './whatsapp.ts';
+import { weekTemplate, type TemplateMessage } from './templates.ts';
+import { WhatsAppApiError, toWaNumber } from './whatsapp.ts';
 
 /**
  * Aviso semanal: todo domingo (a partir das 9 h, horário de São Paulo), para todos os
  * clientes ativos, a semana dia a dia de cada planta com a previsão do tempo da cidade.
  * A coluna `customers.notice_day` não manda mais no envio (decisão de 25/11/2026: domingo
  * para todos, por enquanto). Dentro da janela de 24 h da Meta vai texto
- * completo; fora dela, só o modelo aprovado (`WHATSAPP_NOTICE_TEMPLATE`).
+ * completo; fora dela, o modelo em blocos (`templates.ts`) ou, enquanto ele não estiver aprovado,
+ * o modelo de uma linha (`WHATSAPP_NOTICE_TEMPLATE`; `off` desliga os dois).
  * Chamado de hora em hora pelo cron (`POST /api/internal/notices/run`).
  */
 
@@ -52,13 +54,16 @@ export function saoPauloClock(now: Date): { weekday: Weekday; hour: number } {
 export function noticeText(firstName: string, plan: WeekPlan, siteUrl: string): string {
   const tasks = plan.days.reduce((n, d) => n + d.tasks.length, 0);
   if (!tasks) {
-    return `Oi, ${firstName}! 🌿 Esta semana não há cuidado marcado nas suas plantas. Que tal mandar uma foto nova de cada uma para eu acompanhar como estão?`;
+    return `Oi, ${firstName}! 🌿\n\nEsta semana não há cuidado marcado nas suas plantas.\n\nQue tal mandar uma foto nova de cada uma? Assim eu acompanho como estão.`;
   }
   const where = weatherLine(plan);
-  return (
-    `Oi, ${firstName}! 🌿 Sua semana de ${ddmm(plan.from)} a ${ddmm(plan.to)}.${where ? ` ${where}` : ''}\n\n${weekPlanLines(plan)}\n\n` +
-    `Quando fizer, é só me contar. O porquê de cada cuidado fica na sua área: ${siteUrl}/minha-area`
-  );
+  return [
+    `Oi, ${firstName}! 🌿`,
+    `*Sua semana de ${ddmm(plan.from)} a ${ddmm(plan.to)}*${where ? `\n${where}` : ''}`,
+    weekPlanLines(plan),
+    'Quando fizer, é só me contar.',
+    `O porquê de cada cuidado fica na sua área:\n${siteUrl}/minha-area`,
+  ].join('\n\n');
 }
 
 export async function runWeeklyNotices(deps: ConversationDeps, now: Date = new Date()): Promise<NoticeResult> {
@@ -123,7 +128,9 @@ export async function runWeeklyNotices(deps: ConversationDeps, now: Date = new D
     if (windowOpen) {
       ok = (await sendAndRecord(deps, contactId, { text: noticeText(firstName, plan, config.siteUrl) }, 'ia')).ok;
     } else {
-      ok = await sendTemplateAndRecord(deps, contactId, config.noticeTemplate, [firstName, weekPlanSummary(plan)]);
+      ok = await sendTemplateAndRecord(deps, contactId, config.noticeTemplate, [firstName, weekPlanSummary(plan)], {
+        preferred: weekTemplate(firstName, plan),
+      });
     }
     if (ok) {
       run(db, 'UPDATE customers SET last_notice_at = ? WHERE id = ?', now.toISOString(), row.customerId);
@@ -136,19 +143,40 @@ export async function runWeeklyNotices(deps: ConversationDeps, now: Date = new D
   return result;
 }
 
+/** Erros 132xxx da Meta: modelo que não existe, em análise, pausado ou diferente do esperado. Nada foi enviado. */
+function isTemplateError(err: unknown): err is WhatsAppApiError {
+  return err instanceof WhatsAppApiError && err.code !== null && err.code >= 132000 && err.code < 133000;
+}
+
+/**
+ * Envia um modelo e grava na conversa. Com `preferred` (modelo em blocos), tenta ele primeiro e só
+ * usa `template` se a Meta disser que o preferido não está disponível.
+ */
 export async function sendTemplateAndRecord(
   deps: Pick<ConversationDeps, 'db' | 'services'>,
   contactId: number,
   template: string,
   params: string[],
-  title = 'Aviso da semana',
-  quickReplies: string[] = [],
+  opts: { title?: string; quickReplies?: string[]; preferred?: TemplateMessage | null } = {},
 ): Promise<boolean> {
+  const { title = 'Aviso da semana', quickReplies = [], preferred = null } = opts;
   const contact = get<{ phone: string }>(deps.db, 'SELECT phone FROM wa_contacts WHERE id = ?', contactId)!;
   let waId: string | null = null;
   let status: 'enviada' | 'falhou' = 'enviada';
+  let used: TemplateMessage = { name: template, params, text: `Oi, ${params[0]}! ${title}: ${params[1]}` };
   try {
-    waId = (await deps.services.whatsapp.sendTemplate(contact.phone, template, params, undefined, quickReplies)).id;
+    let sent = null;
+    if (preferred) {
+      try {
+        sent = await deps.services.whatsapp.sendTemplate(contact.phone, preferred.name, preferred.params);
+        used = preferred;
+      } catch (err) {
+        if (!isTemplateError(err)) throw err;
+        console.warn(`[aviso] modelo "${preferred.name}" indisponível na Meta (${err.code}); usando "${template}"`);
+      }
+    }
+    sent ??= await deps.services.whatsapp.sendTemplate(contact.phone, template, params, undefined, quickReplies);
+    waId = sent.id;
   } catch (err) {
     console.error(`[aviso] falha ao enviar o modelo para o contato #${contactId}:`, err);
     status = 'falhou';
@@ -157,7 +185,7 @@ export async function sendTemplateAndRecord(
     deps.db,
     `INSERT INTO wa_messages (contact_id, wa_message_id, direction, author, type, body, payload, status, created_at)
      VALUES (?, ?, 'out', 'ia', 'template', ?, ?, ?, ?)`,
-    contactId, waId, `Oi, ${params[0]}! ${title}: ${params[1]}`, template, status, nowISO(),
+    contactId, waId, used.text, used.name, status, nowISO(),
   );
   return status === 'enviada';
 }

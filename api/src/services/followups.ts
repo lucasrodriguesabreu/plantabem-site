@@ -37,7 +37,7 @@ export async function runFollowUps(deps: ConversationDeps, now: Date = new Date(
     }
     const first = r.name.trim().split(/\s+/)[0] || 'tudo bem';
     const plant = r.plant ? `a ${r.plant}` : 'sua planta';
-    const intro = `Oi, ${first}! Como está ${plant} hoje? 🌿 Antes de regar, toque a terra com o dedo: se ainda estiver úmida, espere mais um dia.`;
+    const intro = `Oi, ${first}! Como está ${plant} hoje? 🌿\n\nAntes de regar, toque a terra com o dedo: se ainda estiver úmida, espere mais um dia.`;
     const sent = await sendAndRecord(deps, r.contactId, planOffer(intro), 'ia');
     if (sent.ok) {
       run(db, 'UPDATE wa_contacts SET followup_sent_at = ? WHERE id = ?', nowISO(), r.contactId);
