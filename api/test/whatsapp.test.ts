@@ -18,7 +18,7 @@ import { runWaterReminders } from '../src/services/waterReminders.ts';
 import { addDays, todayISO } from '../src/lib/dates.ts';
 import { FixedWeather } from '../src/services/weather.ts';
 import { runWeeklyNotices } from '../src/services/notices.ts';
-import { NoopWhatsAppService } from '../src/services/whatsapp.ts';
+import { NoopWhatsAppService, WhatsAppApiError } from '../src/services/whatsapp.ts';
 
 const SECRET = 'segredo-do-app';
 const VERIFY = 'token-de-verificacao';
@@ -341,8 +341,8 @@ describe('conversa com a IA (Claude falso)', () => {
     assert.equal(week.kind, 'text');
     assert.match(week.text, /^\*Os próximos 3 dias da Costela da sala\* 🌿/);
     assert.equal(week.text.match(/^\*(Domingo|Segunda|Terça|Quarta|Quinta|Sexta|Sábado)/gm)?.length, 3, 'um dia por linha');
-    assert.match(week.text, /: regar se a terra estiver seca \(até a água sair pelo furo do vaso\)/);
-    assert.match(week.text, /: nada a fazer/);
+    assert.match(week.text, /^💧 Regar se a terra estiver seca \(até a água sair pelo furo do vaso\)$/m);
+    assert.match(week.text, /^Nada a fazer$/m);
     assert.match(week.text, /https:\/\/plantabem\.exemplo\/minha-area/);
     assert.doesNotMatch(week.text, /para quem assina/, 'a oferta vai em mensagem separada, com botões');
     const offer = whatsapp.sent.at(-1) as { kind: string; text: string; buttons: { id: string; title: string }[] };
@@ -410,8 +410,7 @@ describe('conversa com a IA (Claude falso)', () => {
     assert.equal(out.length, 2, 'a resposta da IA e uma mensagem de semana');
     const week = out[1]!.text;
     assert.match(week, /^\*A semana das suas plantas\* 🌿/, 'assinante recebe os 7 dias');
-    assert.match(week, /• Costela: regar se a terra estiver seca/);
-    assert.match(week, /• Jiboia: regar se a terra estiver seca/);
+    assert.match(week, /^💧 Regar se a terra estiver seca: Costela e Jiboia/m);
     assert.match(week, /Não consegui a previsão do tempo de São Paulo agora/);
     assert.doesNotMatch(week, /Quer assinar/, 'assinante não recebe oferta');
   });
@@ -424,7 +423,7 @@ describe('conversa com a IA (Claude falso)', () => {
     await send(ctx, msg.button('plano_varanda', 'Varanda · R$ 34,90'));
     const out = ctx.whatsapp.sent.slice(before) as { kind: string; text: string }[];
     assert.equal(out.length, 1);
-    assert.match(out[0]!.text, /^Plano Varanda: R\$ 34,90 por mês, cadastra até 15 plantas, sem fidelidade\.\nPara assinar: https:\/\/pagamento\.exemplo\/teste$/);
+    assert.match(out[0]!.text, /^\*Plano Varanda\*\n• R\$ 34,90 por mês\n• até 15 plantas\n• sem fidelidade\n\nPara assinar:\nhttps:\/\/pagamento\.exemplo\/teste$/);
     const c = get<{ plan: string; cycle: string }>(ctx.db, 'SELECT plan, cycle FROM customers WHERE id = ?', customerId)!;
     assert.deepEqual({ ...c }, { plan: 'varanda', cycle: 'mensal' });
     assert.equal(ctx.assistant.turns.length, 0, 'a IA não foi chamada');
@@ -889,8 +888,8 @@ describe('cuidados e avisos da semana', () => {
     const sent = ctx.whatsapp.sent.at(-1) as { kind: string; text: string };
     assert.equal(sent.kind, 'text');
     assert.match(sent.text, /Sua semana de 22\/11 a 28\/11/);
-    assert.match(sent.text, /^\*Domingo, 22\/11\*: regar se a terra estiver seca \(até a água sair pelo furo do vaso\)$/m);
-    assert.match(sent.text, /^\*Segunda-feira, 23\/11\*: nada a fazer$/m);
+    assert.match(sent.text, /^\*Domingo, 22\/11\*\n💧 Regar se a terra estiver seca \(até a água sair pelo furo do vaso\)$/m);
+    assert.match(sent.text, /^Nos outros dias, nada a fazer\.$/m);
     const r2 = await runWeeklyNotices(deps(''), new Date(SUNDAY.getTime() + 3600_000));
     assert.equal(r2.sent, 0, 'não repete no mesmo dia');
     assert.equal(r2.skipped, 1);
@@ -904,9 +903,31 @@ describe('cuidados e avisos da semana', () => {
     assert.equal(r.sent, 1);
     const t = ctx.whatsapp.sent.at(-1) as { kind: string; name: string; params: string[] };
     assert.equal(t.kind, 'template');
-    assert.equal(t.name, 'aviso_semanal');
+    assert.equal(t.name, 'semana_por_cuidado');
     assert.equal(t.params[0], 'Cliente');
-    assert.ok(!/\n/.test(t.params[1]!), 'resumo em uma linha');
+    assert.ok(t.params.every((p) => !/\n/.test(p)), 'cada parâmetro em uma linha');
+    const saved = get<{ body: string; payload: string }>(ctx.db, `SELECT body, payload FROM wa_messages WHERE type = 'template'`)!;
+    assert.equal(saved.payload, 'semana_por_cuidado');
+    assert.match(saved.body, /\n\n💧 \*Rega/, 'a conversa guarda o texto que o cliente viu');
+  });
+
+  test('modelo em blocos ainda não aprovado na Meta: cai no modelo antigo; outra falha não reenvia', async () => {
+    seed({ inboundAgoHours: 72 });
+    const original = ctx.whatsapp.sendTemplate.bind(ctx.whatsapp);
+    const tried: string[] = [];
+    let code = 131000;
+    ctx.whatsapp.sendTemplate = async (to, name, ...rest) => {
+      tried.push(name);
+      if (name === 'semana_por_cuidado') throw new WhatsAppApiError(404, 'Graph API 404', code);
+      return original(to, name, ...rest);
+    };
+    assert.equal((await runWeeklyNotices(deps('aviso_semanal'), SUNDAY)).failed, 1);
+    assert.deepEqual(tried, ['semana_por_cuidado'], 'erro que não é do modelo: sem segunda mensagem');
+    code = 132001;
+    assert.equal((await runWeeklyNotices(deps('aviso_semanal'), SUNDAY)).sent, 1);
+    const t = ctx.whatsapp.sent.at(-1) as { name: string; params: string[] };
+    assert.equal(t.name, 'aviso_semanal');
+    assert.deepEqual(t.params, ['Cliente', '💧 Regar se a terra estiver seca: Costela (domingo)']);
   });
 
   test('cadastro com o nono dígito usa a conversa que a Meta abriu sem ele', async () => {
@@ -997,7 +1018,7 @@ describe('cuidados e avisos da semana', () => {
       const m = ctx.whatsapp.sent.at(-1) as { kind: string; text: string };
       assert.equal(m.kind, 'text');
       assert.match(m.text, /^Oi, Cliente! 🌿 Lembrete de hoje:/);
-      assert.match(m.text, /\*Terça-feira, 24\/11\* .* 33°: tirar do sol forte \(afastar do vidro e do sol da tarde\)/);
+      assert.match(m.text, /\*Terça-feira, 24\/11\* .* 33°\n☀️ Tirar do sol forte \(afastar do vidro e do sol da tarde\)/);
       assert.match(m.text, /antes de a tarde começar/);
       assert.ok(!m.text.includes('Quarta'), 'só o dia de hoje');
 
@@ -1028,9 +1049,9 @@ describe('cuidados e avisos da semana', () => {
       assert.equal((await runDayAlerts(dayDeps('lembrete_do_dia'), TUESDAY)).sent, 1);
       const t = ctx.whatsapp.sent.at(-1) as { kind: string; name: string; params: string[] };
       assert.equal(t.kind, 'template');
-      assert.equal(t.name, 'lembrete_do_dia');
+      assert.equal(t.name, 'cuidado_do_dia_1');
       assert.equal(t.params[0], 'Cliente');
-      assert.match(t.params[1]!, /^Lucinda: regar se a terra estiver seca/);
+      assert.match(t.params[1]!, /^💧 Regar se a terra estiver seca: Lucinda \(/);
     });
 
     test('pausado ou fora do horário não recebe; no domingo o aviso semanal já trouxe o dia', async () => {
@@ -1083,7 +1104,7 @@ describe('cuidados e avisos da semana', () => {
       assert.equal(r.sent, 1);
       const m = ctx.whatsapp.sent.at(-1) as { kind: string; text: string; buttons: { id: string; title: string }[] };
       assert.equal(m.kind, 'buttons');
-      assert.equal(m.text, 'Cliente, sua planta Lucinda precisa ser regada hoje.');
+      assert.match(m.text, /^Cliente, sua planta \*Lucinda\* precisa ser regada hoje\. 💧\n\nAntes, toque a terra/);
       assert.deepEqual(m.buttons, [
         { id: `rega_feita_${reminderId}`, title: 'Já reguei' },
         { id: `rega_depois_${reminderId}`, title: 'Me lembra mais tarde' },
@@ -1136,7 +1157,7 @@ describe('cuidados e avisos da semana', () => {
       assert.equal(again.sent, 1);
       const m = ctx.whatsapp.sent.at(-1) as { kind: string; text: string; buttons: { id: string }[] };
       assert.equal(m.kind, 'buttons');
-      assert.equal(m.text, 'Cliente, sua planta Lucinda precisa ser regada hoje.');
+      assert.match(m.text, /^Cliente, sua planta \*Lucinda\* precisa ser regada hoje\. 💧\n\nAntes, toque a terra/);
       assert.equal(m.buttons[0]!.id, `rega_feita_${reminderId}`);
       assert.equal(waterRow(reminderId).snooze, null);
       assert.equal(ctx.whatsapp.sent.length, sentBefore + 1);

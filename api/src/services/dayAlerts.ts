@@ -1,9 +1,10 @@
 import { all, get, run } from '../db.ts';
 import { findWaContactByPhone } from './assistantTools.ts';
 import { todayISO } from '../lib/dates.ts';
-import { dayLine, daySummary, loadWeekPlan, type PlanDay } from '../lib/weekPlan.ts';
+import { dayLines, daySummary, loadWeekPlan, type PlanDay } from '../lib/weekPlan.ts';
 import { sendAndRecord, type ConversationDeps } from './conversation.ts';
 import { saoPauloClock, sendTemplateAndRecord } from './notices.ts';
+import { dayTemplate } from './templates.ts';
 
 /**
  * Lembrete do dia: quando a semana de um assinante tem algo a fazer hoje (ex.: "tirar do sol
@@ -11,7 +12,8 @@ import { saoPauloClock, sendTemplateAndRecord } from './notices.ts';
  * "nada a fazer" não gera mensagem. Uma vez por dia por cliente (`customers.last_day_alert_on`).
  * A rega fica de fora quando o lembrete de rega (`waterReminders.ts`) pode ser enviado.
  * Se o cron falhar às 10 h, as rodadas seguintes tentam de novo até as 18 h.
- * Dentro da janela de 24 h da Meta vai texto; fora dela, só o modelo `WHATSAPP_DAY_ALERT_TEMPLATE`.
+ * Dentro da janela de 24 h da Meta vai texto; fora dela, o modelo em blocos (`templates.ts`)
+ * ou, enquanto ele não estiver aprovado, o de uma linha (`WHATSAPP_DAY_ALERT_TEMPLATE`; `off` desliga os dois).
  * Chamado de hora em hora, junto do aviso semanal (`POST /api/internal/notices/run`).
  */
 
@@ -43,7 +45,7 @@ export function dayAlertText(firstName: string, day: PlanDay, plants: number): s
   if (day.tasks.some((t) => t.care === 'frio')) hints.push('Faça antes de anoitecer.');
   return [
     `Oi, ${firstName}! 🌿 Lembrete de hoje:`,
-    dayLine(day, plants <= 1),
+    dayLines(day, plants <= 1),
     ...hints,
     'Quando fizer, é só me contar.',
   ].join('\n\n');
@@ -111,7 +113,10 @@ export async function runDayAlerts(deps: ConversationDeps, now: Date = new Date(
     const firstName = row.name.trim().split(/\s+/)[0] || 'tudo bem';
     const ok = windowOpen
       ? (await sendAndRecord(deps, contactId, { text: dayAlertText(firstName, day, plan.plants.length) }, 'ia')).ok
-      : await sendTemplateAndRecord(deps, contactId, config.dayAlertTemplate, [firstName, daySummary(day)], 'Lembrete de hoje');
+      : await sendTemplateAndRecord(deps, contactId, config.dayAlertTemplate, [firstName, daySummary(day)], {
+          title: 'Lembrete de hoje',
+          preferred: dayTemplate(firstName, day),
+        });
     if (ok) {
       run(db, 'UPDATE customers SET last_day_alert_on = ? WHERE id = ?', today, row.customerId);
       result.sent++;

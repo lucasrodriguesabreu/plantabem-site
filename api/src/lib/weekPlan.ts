@@ -171,8 +171,7 @@ export function buildWeekPlan(input: {
     }
   }
 
-  const order: PlanCare[] = ['rega', 'chuva', 'sol', 'frio', 'adubacao', 'revisao'];
-  for (const d of days) d.tasks.sort((a, b) => a.plant.localeCompare(b.plant, 'pt-BR') || order.indexOf(a.care) - order.indexOf(b.care));
+  for (const d of days) d.tasks.sort((a, b) => a.plant.localeCompare(b.plant, 'pt-BR') || CARE_ORDER.indexOf(a.care) - CARE_ORDER.indexOf(b.care));
 
   return {
     city: input.city,
@@ -220,34 +219,80 @@ export async function loadWeekPlan(
 
 const ICON: Record<WeatherKind, string> = { sol: '☀️', nublado: '⛅', chuva: '🌧️', calor: '🌡️', frio: '❄️' };
 
+const CARE_ICON: Record<PlanCare, string> = { rega: '💧', chuva: '🌧️', sol: '☀️', frio: '❄️', adubacao: '🌱', revisao: '🔎' };
+const CARE_ORDER: PlanCare[] = ['rega', 'chuva', 'sol', 'frio', 'adubacao', 'revisao'];
+
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const taskText = (t: PlanTask) => `${t.label}${t.note ? ` (${t.note})` : ''}${t.overdue ? ', atrasado' : ''}`;
-const MAX_LINES_PER_DAY = 6;
+const MAX_NAMES = 6;
+
+/** "Costela", "Costela e Jiboia", "Costela, Jiboia e mais 4". */
+export function joinNames(names: string[], max = MAX_NAMES): string {
+  const shown = names.length > max ? [...names.slice(0, max - 1), `mais ${names.length - max + 1}`] : names;
+  return shown.length < 2 ? (shown[0] ?? '') : `${shown.slice(0, -1).join(', ')} e ${shown.at(-1)}`;
+}
+
+export interface CareGroup {
+  care: PlanCare;
+  label: string;
+  note: string | null;
+  overdue: boolean;
+  plants: string[];
+}
+
+/** Junta as plantas que pedem o mesmo cuidado, do mesmo jeito: um assunto por linha. */
+export function careGroups(tasks: PlanTask[]): CareGroup[] {
+  const groups = new Map<string, CareGroup>();
+  for (const t of tasks) {
+    const key = [t.care, t.label, t.note, t.overdue].join('|');
+    const g = groups.get(key);
+    if (g) g.plants.push(t.plant);
+    else groups.set(key, { care: t.care, label: t.label, note: t.note, overdue: t.overdue, plants: [t.plant] });
+  }
+  return [...groups.values()].sort((a, b) => CARE_ORDER.indexOf(a.care) - CARE_ORDER.indexOf(b.care));
+}
+
+/** "💧 Regar se a terra estiver seca: Costela e Jiboia (até a água sair pelo furo do vaso)". */
+export function careLine(g: CareGroup, opts: { names?: boolean; note?: boolean } = {}): string {
+  const names = opts.names === false ? '' : `: ${joinNames(g.plants)}`;
+  const note = g.note && opts.note !== false ? ` (${g.note})` : '';
+  return `${CARE_ICON[g.care]} ${cap(g.label)}${names}${note}${g.overdue ? ', atrasado' : ''}`;
+}
 
 /**
- * A semana em texto de WhatsApp, um dia por bloco.
- * Com uma planta só: "*Segunda-feira, 24/11* ☀️ 31°: regar, até a água sair pelo furo do vaso".
- * Com várias: o dia em uma linha e uma linha por planta.
+ * A semana em texto de WhatsApp: um bloco por dia, com uma linha em branco entre eles, e um
+ * cuidado por linha. O "como fazer" aparece só na primeira vez de cada cuidado. Na semana completa,
+ * os dias sem cuidado viram uma linha só no fim; no teste grátis (3 dias) todos aparecem.
  */
 export function weekPlanLines(plan: WeekPlan): string {
   const single = plan.plants.length <= 1;
-  return plan.days.map((d) => dayLine(d, single)).join('\n');
+  const explained = new Set<string>();
+  const busy = plan.trial ? plan.days : plan.days.filter((d) => d.tasks.length);
+  if (!busy.length) return 'Nada a fazer nestes dias.';
+  const blocks = busy.map((d) => dayLines(d, single, explained));
+  if (busy.length < plan.days.length) blocks.push('Nos outros dias, nada a fazer.');
+  return blocks.join('\n\n');
 }
 
-/** Um dia no mesmo formato da semana ("nada a fazer" quando não há cuidado). */
-export function dayLine(d: PlanDay, single: boolean): string {
+/** O bloco de um dia ("Nada a fazer" quando não há cuidado). `explained`: o que já foi explicado antes. */
+export function dayLines(d: PlanDay, single: boolean, explained: Set<string> = new Set()): string {
   const head = `*${cap(d.weekday)}, ${ddmm(d.date)}*${d.weather ? ` ${ICON[d.weather.kind]} ${d.weather.tMax}°` : ''}`;
-  if (!d.tasks.length) return `${head}: nada a fazer`;
-  if (single) return `${head}: ${d.tasks.map(taskText).join('; ')}`;
-  const lines = d.tasks.slice(0, MAX_LINES_PER_DAY).map((t) => `• ${t.plant}: ${taskText(t)}`);
-  const more = d.tasks.length - MAX_LINES_PER_DAY;
-  if (more > 0) lines.push(`• e mais ${more} na sua área`);
-  return `${head}\n${lines.join('\n')}`;
+  if (!d.tasks.length) return `${head}\nNada a fazer`;
+  const lines = careGroups(d.tasks).map((g) => {
+    const key = `${g.care}|${g.note}`;
+    const note = !explained.has(key);
+    explained.add(key);
+    return careLine(g, { names: !single, note });
+  });
+  return [head, ...lines].join('\n');
 }
 
-/** Os cuidados de um dia em uma linha só, para o parâmetro do modelo da Meta (sem quebra de linha). */
+/** Os cuidados de um dia em uma linha só, para o parâmetro do modelo antigo da Meta (sem quebra de linha). */
 export function daySummary(d: PlanDay, max = 700): string {
-  const text = d.tasks.map((t) => `${t.plant}: ${taskText(t)}`).join('; ').replace(/\s+/g, ' ');
+  return clipLine(careGroups(d.tasks).map((g) => careLine(g)).join(' • '), max);
+}
+
+function clipLine(s: string, max: number): string {
+  const text = s.replace(/\s+/g, ' ');
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
@@ -258,12 +303,61 @@ export function weatherLine(plan: WeekPlan): string {
   return '';
 }
 
-/** Uma linha só, para o parâmetro do modelo da Meta (sem quebra de linha). */
+/** "todos os dias", "segunda a sexta", "segunda e quarta": dias (posições em `plan.days`) em poucas palavras. */
+export function dayNames(plan: WeekPlan, indexes: number[]): string {
+  if (indexes.length === plan.days.length && indexes.length > 1) return 'todos os dias';
+  const name = (i: number) => plan.days[i]!.weekday.replace('-feira', '');
+  const parts: string[] = [];
+  for (let i = 0; i < indexes.length; ) {
+    let j = i;
+    while (j + 1 < indexes.length && indexes[j + 1] === indexes[j]! + 1) j++;
+    if (j - i >= 2) parts.push(`${name(indexes[i]!)} a ${name(indexes[j]!)}`);
+    else for (let k = i; k <= j; k++) parts.push(name(indexes[k]!));
+    i = j + 1;
+  }
+  return joinNames(parts, 7);
+}
+
+/** Um cuidado na semana inteira: "Costela e Jiboia (segunda e sexta) · Lucinda (terça)". */
+function careWeek(plan: WeekPlan, care: PlanCare): string {
+  const days = new Map<string, number[]>();
+  plan.days.forEach((d, i) => {
+    for (const t of d.tasks) {
+      if (t.care !== care) continue;
+      const list = days.get(t.plant) ?? [];
+      if (!list.includes(i)) list.push(i);
+      days.set(t.plant, list);
+    }
+  });
+  const byDays = new Map<string, string[]>();
+  for (const [plant, list] of days) {
+    const when = dayNames(plan, list);
+    byDays.set(when, [...(byDays.get(when) ?? []), plant]);
+  }
+  return [...byDays].map(([when, plants]) => `${joinNames(plants, 4)} (${when})`).join(' · ');
+}
+
+const CLIMATE_LABEL = { chuva: 'Não regar, a chuva rega', sol: 'Tirar do sol forte', frio: 'Proteger do frio' } as const;
+
+/** A semana por tipo de cuidado, cada um em uma linha (vazio = nada marcado). */
+export function weekByCare(plan: WeekPlan): { rega: string; clima: string; adubacao: string; revisao: string } {
+  const clima = (['chuva', 'sol', 'frio'] as const)
+    .map((care) => [CLIMATE_LABEL[care], careWeek(plan, care)] as const)
+    .filter(([, text]) => text)
+    .map(([label, text]) => `${label}: ${text}`)
+    .join(' · ');
+  return { rega: careWeek(plan, 'rega'), clima, adubacao: careWeek(plan, 'adubacao'), revisao: careWeek(plan, 'revisao') };
+}
+
+/** A semana em uma linha só, para o parâmetro do modelo antigo da Meta (sem quebra de linha). */
 export function weekPlanSummary(plan: WeekPlan, max = 700): string {
-  const parts = plan.days
-    .filter((d) => d.tasks.length)
-    .map((d) => `${d.short} ${ddmm(d.date)}: ${d.tasks.map((t) => `${t.plant} ${t.label}`).join(', ')}`);
+  const w = weekByCare(plan);
+  const parts = [
+    w.rega && `💧 Regar se a terra estiver seca: ${w.rega}`,
+    w.clima && `⛅ ${w.clima}`,
+    w.adubacao && `🌱 Adubar: ${w.adubacao}`,
+    w.revisao && `🔎 Olhar folhas e pragas: ${w.revisao}`,
+  ].filter(Boolean);
   if (!parts.length) return 'nenhum cuidado marcado esta semana; mande uma foto nova das plantas para eu acompanhar';
-  const text = parts.join('; ').replace(/\s+/g, ' ');
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  return clipLine(parts.join(' • '), max);
 }

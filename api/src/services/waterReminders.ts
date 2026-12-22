@@ -44,7 +44,7 @@ type CustomerRow = {
 type ReminderState = { id: number; alertOn: string | null; snoozeUntil: string | null };
 
 export function waterAlertText(firstName: string, plant: string): string {
-  return `${firstName}, sua planta ${plant} precisa ser regada hoje.`;
+  return `${firstName}, sua planta *${plant}* precisa ser regada hoje. 💧\n\nAntes, toque a terra com o dedo: se ainda estiver úmida, espere mais um dia.`;
 }
 
 /** Parâmetro de modelo da Meta: sem quebra de linha. */
@@ -135,8 +135,7 @@ export async function runWaterReminders(deps: ConversationDeps, now: Date = new 
             contactId,
             config.waterAlertTemplate,
             [oneLine(firstName), oneLine(task.plant)],
-            'Lembrete de rega',
-            buttons.map((b) => b.id),
+            { title: 'Lembrete de rega', quickReplies: buttons.map((b) => b.id) },
           );
       if (ok) {
         run(db, 'UPDATE reminders SET water_alert_on = ?, water_snooze_until = NULL WHERE id = ?', today, task.reminderId);

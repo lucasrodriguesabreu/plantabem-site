@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, test } from 'node:test';
-import { buildWeekPlan, weekPlanLines, weekPlanSummary, type PlanPlant, type PlanReminder } from '../src/lib/weekPlan.ts';
+import { addDays } from '../src/lib/dates.ts';
+import { buildWeekPlan, dayNames, joinNames, weekPlanLines, weekPlanSummary, type PlanPlant, type PlanReminder } from '../src/lib/weekPlan.ts';
+import { DAY_TEMPLATES, WEEK_TEMPLATE, dayTemplate, weekTemplate } from '../src/services/templates.ts';
 import { OpenMeteoWeather, parseCity, type DayForecast } from '../src/services/weather.ts';
+
+const README = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 
 // Domingo, 22/11/2026.
 const TODAY = '2026-11-22';
@@ -80,19 +85,50 @@ describe('a semana dia a dia', () => {
     assert.deepEqual(plan.days[1]!.tasks.map((t) => [t.plant, t.care]), [['Samambaia', 'frio']]);
   });
 
-  test('texto de WhatsApp: uma linha por dia com uma planta; bloco por dia com várias', () => {
+  test('texto de WhatsApp: um bloco por dia, um cuidado por linha, plantas juntas no mesmo cuidado', () => {
     const one = buildWeekPlan({ today: TODAY, city: 'SP', plants: [costela], reminders: [rem(1, 1, 'rega', TODAY, 7), rem(2, 1, 'adubacao', '2026-11-27', 30)], forecast: FORECAST });
-    const lines = weekPlanLines(one).split('\n');
-    assert.equal(lines.length, 7);
-    assert.equal(lines[0], '*Domingo, 22/11* ☀️ 29°: regar se a terra estiver seca (até a água sair pelo furo do vaso)');
-    assert.equal(lines[1], '*Segunda-feira, 23/11* ☀️ 31°: nada a fazer');
-    assert.equal(lines[2], '*Terça-feira, 24/11* 🌡️ 33°: tirar do sol forte (afastar do vidro e do sol da tarde)');
-    assert.match(lines[5]!, /^\*Sexta-feira, 27\/11\* ⛅ 24°: adubar/);
+    const blocks = weekPlanLines(one).split('\n\n');
+    assert.equal(blocks[0], '*Domingo, 22/11* ☀️ 29°\n💧 Regar se a terra estiver seca (até a água sair pelo furo do vaso)');
+    assert.equal(blocks[1], '*Terça-feira, 24/11* 🌡️ 33°\n☀️ Tirar do sol forte (afastar do vidro e do sol da tarde)');
+    assert.match(blocks.at(-2)!, /^\*Sexta-feira, 27\/11\* ⛅ 24°\n🌱 Adubar/);
+    assert.equal(blocks.at(-1), 'Nos outros dias, nada a fazer.');
 
     const two = buildWeekPlan({ today: TODAY, city: 'SP', plants: [costela, samambaia], reminders: [rem(1, 1, 'rega', TODAY, 7), rem(2, 2, 'rega', TODAY, 7)], forecast: null });
     const text = weekPlanLines(two);
-    assert.match(text, /^\*Domingo, 22\/11\*\n• Costela: regar se a terra estiver seca \(até a água sair pelo furo do vaso\)\n• Samambaia: regar se a terra estiver seca \(devagar/);
-    assert.match(weekPlanSummary(two), /^dom 22\/11: Costela regar se a terra estiver seca, Samambaia regar se a terra estiver seca$/);
+    assert.match(text, /^\*Domingo, 22\/11\*\n💧 Regar se a terra estiver seca: Costela \(até a água sair pelo furo do vaso\)\n💧 Regar se a terra estiver seca: Samambaia \(devagar/);
+    assert.equal(weekPlanSummary(two), '💧 Regar se a terra estiver seca: Costela e Samambaia (domingo)');
+  });
+
+  test('dias em poucas palavras e nomes que não crescem sem limite', () => {
+    const plan = buildWeekPlan({ today: TODAY, city: '', plants: [], reminders: [], forecast: null });
+    assert.equal(dayNames(plan, [0, 1, 2, 3, 4, 5, 6]), 'todos os dias');
+    assert.equal(dayNames(plan, [1, 2, 3, 4, 5]), 'segunda a sexta');
+    assert.equal(dayNames(plan, [1, 2]), 'segunda e terça');
+    assert.equal(dayNames(plan, [0, 2, 3, 4, 6]), 'domingo, terça a quinta e sábado');
+    assert.equal(joinNames(['A', 'B', 'C', 'D', 'E'], 4), 'A, B, C e mais 2');
+  });
+
+  test('modelos da Meta: um bloco por assunto, parâmetros em uma linha e texto dentro do limite', () => {
+    const hot = FORECAST.map((f) => ({ ...f, tMax: 34 }));
+    const many = Array.from({ length: 40 }, (_, i) => ({ ...costela, id: i + 1, nickname: `Planta com nome comprido ${i}` }));
+    const reminders = many.flatMap((p, i) => [rem(i * 3 + 1, p.id, 'rega', addDays(TODAY, i % 7), 3), rem(i * 3 + 2, p.id, 'adubacao', TODAY, 30), rem(i * 3 + 3, p.id, 'revisao', TODAY, 7)]);
+    const big = buildWeekPlan({ today: TODAY, city: 'SP', plants: many, reminders, forecast: hot });
+    for (const m of [weekTemplate('Maria', big)!, dayTemplate('Maria', big.days[0]!)!]) {
+      assert.ok(m.text.length <= 1024, `${m.name}: ${m.text.length} caracteres`);
+      for (const p of m.params) assert.ok(p.length > 0 && !/[\n\t]| {4}/.test(p), p);
+      assert.doesNotMatch(m.text, /\{\{/);
+    }
+    for (const t of [WEEK_TEMPLATE, ...DAY_TEMPLATES]) {
+      assert.doesNotMatch(t.body, /^\{\{|\}\}$/, 'a Meta recusa modelo que começa ou termina com variável');
+      // O README é de onde se copia o texto para a Meta: tem de ser igual ao do código.
+      assert.ok(README.includes(`\n${t.body}\n`), `README sem o texto de ${t.name}`);
+    }
+
+    const small = buildWeekPlan({ today: TODAY, city: 'SP', plants: [costela, samambaia], reminders: [rem(1, 1, 'rega', TODAY, 7), rem(2, 2, 'rega', TODAY, 7)], forecast: null });
+    const week = weekTemplate('Maria', small)!;
+    assert.deepEqual(week.params, ['Maria', '22/11 a 28/11', 'Costela e Samambaia (domingo)', 'nada nesta semana', 'nada nesta semana', 'nada nesta semana']);
+    assert.match(week.text, /\n\n💧 \*Rega, só se a terra estiver seca\*\nCostela e Samambaia \(domingo\)\n\n/);
+    assert.equal(weekTemplate('Maria', buildWeekPlan({ today: TODAY, city: '', plants: [costela], reminders: [], forecast: null })), null);
   });
 });
 

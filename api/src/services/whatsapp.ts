@@ -107,9 +107,12 @@ export class MediaTooLargeError extends Error {
 
 export class WhatsAppApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** Código de erro da Graph API (132xxx = problema com o modelo; a mensagem não saiu). */
+  code: number | null;
+  constructor(status: number, message: string, code: number | null = null) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -142,13 +145,15 @@ export class CloudApiWhatsAppService implements WhatsAppService {
     });
     if (!res.ok) {
       let detail = '';
+      let code: number | null = null;
       try {
         const body = (await res.json()) as { error?: { message?: string; code?: number } };
+        code = body.error?.code ?? null;
         detail = body.error ? `${body.error.code ?? ''} ${body.error.message ?? ''}`.trim() : '';
       } catch {
         // corpo vazio ou não-JSON
       }
-      throw new WhatsAppApiError(res.status, `Graph API ${res.status}${detail ? `: ${detail}` : ''}`);
+      throw new WhatsAppApiError(res.status, `Graph API ${res.status}${detail ? `: ${detail}` : ''}`, code);
     }
     return res;
   }

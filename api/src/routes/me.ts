@@ -163,7 +163,7 @@ export function meRoutes({ db, config, services }: Deps, limiter: MiddlewareHand
       const to = findWaContactByPhone(db, customer.whatsapp)?.phone ?? toWaNumber(customer.whatsapp);
       try {
         if (config.loginTemplate) await services.whatsapp.sendTemplate(to, config.loginTemplate, [code]);
-        else await services.whatsapp.sendText(to, `Plantabem: seu código de acesso é ${code}. Ele vale por 10 minutos. Não passe este código para ninguém.`);
+        else await services.whatsapp.sendText(to, `Seu código de acesso à Plantabem:\n\n*${code}*\n\nEle vale por 10 minutos. Não passe este código para ninguém.`);
       } catch (err) {
         console.error(`[minha-area] falha ao enviar código para ${maskPhone(to)}`, err);
         throw new HttpError(502, 'codigo_nao_enviado', 'Não conseguimos enviar o código agora. Tente de novo em instantes.');
