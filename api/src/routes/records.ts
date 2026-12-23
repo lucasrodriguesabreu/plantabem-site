@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
-import { all, get, run } from '../db.ts';
+import { all, get, run, transaction } from '../db.ts';
 import { addDays, nowISO, todayISO } from '../lib/dates.ts';
 import { notFound, parseId, parseJson } from '../lib/errors.ts';
+import { deleteMediaFile } from '../lib/media.ts';
 import { PLANT_COLS, REMINDER_COLS, plain } from '../lib/mappers.ts';
 import { plantUpdateInput, reminderCreateInput, reminderUpdateInput } from '../lib/schemas.ts';
 import type { AppEnv, Deps } from '../types.ts';
@@ -37,7 +38,7 @@ function setClause(input: Record<string, unknown>, fields: Record<string, string
 }
 
 /** Rotas de plantas, lembretes e interações por id. */
-export function recordRoutes({ db }: Deps) {
+export function recordRoutes({ db, config }: Deps) {
   const app = new Hono<AppEnv>();
 
   const loadPlant = (id: number) => {
@@ -65,10 +66,27 @@ export function recordRoutes({ db }: Deps) {
     return c.json({ plant: loadPlant(id) });
   });
 
+  /** Remove só esta planta: lembretes, histórico e fotos da ficha saem junto (ON DELETE CASCADE). */
   app.delete('/plants/:id', (c) => {
     const id = parseId(c);
     loadPlant(id);
-    run(db, 'DELETE FROM plants WHERE id = ?', id);
+    // Fotos que só existem na ficha (área do cliente). As que vieram pelo WhatsApp continuam na conversa.
+    const files = all<{ p: string }>(
+      db,
+      `SELECT DISTINCT ph.media_path AS p FROM plant_photos ph
+        WHERE ph.plant_id = ?
+          AND NOT EXISTS (SELECT 1 FROM wa_messages m WHERE m.media_path = ph.media_path)
+          AND NOT EXISTS (SELECT 1 FROM plant_photos o WHERE o.media_path = ph.media_path AND o.plant_id != ph.plant_id)`,
+      id,
+    ).map((r) => r.p);
+    transaction(db, () => {
+      // Sem isto o diagnóstico ficaria sem planta e a IA poderia usá-lo na próxima que o cliente cadastrar.
+      run(db, 'DELETE FROM wa_diagnoses WHERE plant_id = ?', id);
+      run(db, 'DELETE FROM plants WHERE id = ?', id);
+    });
+    // Arquivos só depois do banco: se o DELETE falhar, nada some do disco.
+    for (const rel of files) deleteMediaFile(config.mediaDir, rel);
+    console.info(`[planta] planta #${id} removida por staff #${c.get('staff').id}`);
     return c.json({ ok: true });
   });
 

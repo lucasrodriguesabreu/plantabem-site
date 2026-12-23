@@ -6,6 +6,7 @@ import { after, beforeEach, describe, test } from 'node:test';
 import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { all, get, openDb, run } from '../src/db.ts';
+import { hashPassword } from '../src/lib/password.ts';
 import type { Assistant, EvaluationResult, PhotoEvaluation, PhotoEvaluationInput } from '../src/services/assistant.ts';
 import { NoopAssistant } from '../src/services/assistant.ts';
 import { DisabledGoogleAuth } from '../src/services/google.ts';
@@ -219,5 +220,55 @@ describe('área do cliente: enviar 3 fotos para avaliação da IA', () => {
     const res = await upload(ctx, plantId, cookie, THREE);
     assert.equal(res.status, 502);
     assert.equal(count(ctx, 'SELECT COUNT(*) AS n FROM plant_photos'), 0);
+  });
+
+  test('a equipe remove uma planta: some só o que é dela, e a foto do WhatsApp continua na conversa', async () => {
+    const { customerId, plantId, cookie } = await customerWithPlant(ctx, '11987654321');
+    ai.results.push(GOOD);
+    assert.equal((await upload(ctx, plantId, cookie, THREE)).status, 201);
+    const own = all<{ p: string }>(ctx.db, 'SELECT media_path AS p FROM plant_photos WHERE plant_id = ?', plantId).map((r) => r.p);
+
+    const now = new Date().toISOString();
+    const insert = (sql: string, ...p: unknown[]) => Number(run(ctx.db, sql, ...p).lastInsertRowid);
+    const other = insert(
+      `INSERT INTO plants (customer_id, nickname, light, pot_type, environment, created_at, updated_at) VALUES (?, 'Jiboia', 'meia_sombra', 'barro', 'fora', ?, ?)`,
+      customerId, now, now,
+    );
+    for (const id of [plantId, other]) insert(`INSERT INTO reminders (plant_id, type, next_date, frequency_days, created_at) VALUES (?, 'rega', '2026-12-30', 7, ?)`, id, now);
+
+    // Uma foto que veio pelo WhatsApp e também está na ficha, com o diagnóstico dela.
+    const contact = insert(`INSERT INTO wa_contacts (phone, customer_id, created_at) VALUES ('5511987654321', ?, ?)`, customerId, now);
+    const fromChat = `${contact}/foto.jpg`;
+    fs.mkdirSync(path.join(ctx.mediaDir, String(contact)), { recursive: true });
+    fs.writeFileSync(path.join(ctx.mediaDir, fromChat), JPEG);
+    insert(`INSERT INTO wa_messages (contact_id, direction, author, type, media_path, status, created_at) VALUES (?, 'in', 'cliente', 'image', ?, 'recebida', ?)`, contact, fromChat, now);
+    insert('INSERT INTO plant_photos (plant_id, media_path, created_at) VALUES (?, ?, ?)', plantId, fromChat, now);
+    insert(
+      `INSERT INTO wa_diagnoses (contact_id, plant_id, health, toxicity, title, media_paths, created_at) VALUES (?, ?, 'atencao', 'incerta', 'Rega', ?, ?)`,
+      contact, plantId, JSON.stringify([fromChat]), now,
+    );
+
+    // Nem sem login nem o próprio cliente: só a equipe remove.
+    assert.equal((await json(ctx, 'DELETE', `/api/plants/${plantId}`)).status, 401);
+    assert.equal((await json(ctx, 'DELETE', `/api/plants/${plantId}`, undefined, cookie)).status, 401);
+
+    run(ctx.db, 'INSERT INTO staff_users (email, name, password_hash, created_at) VALUES (?, ?, ?, ?)', 'equipe@teste.local', 'Equipe', await hashPassword('senha-de-teste-1'), now);
+    const login = await json(ctx, 'POST', '/api/auth/login', { email: 'equipe@teste.local', password: 'senha-de-teste-1' });
+    assert.equal(login.status, 200, JSON.stringify(login.json));
+    const staff = login.res.headers.get('set-cookie')!.split(';')[0]!;
+
+    assert.equal((await json(ctx, 'DELETE', `/api/plants/${plantId}`, undefined, staff)).status, 200);
+
+    for (const table of ['reminders', 'plant_photos', 'plant_records']) {
+      assert.equal(count(ctx, `SELECT COUNT(*) AS n FROM ${table} WHERE plant_id = ?`, plantId), 0, table);
+    }
+    assert.equal(count(ctx, 'SELECT COUNT(*) AS n FROM wa_diagnoses'), 0, 'o diagnóstico não fica solto para a próxima planta');
+    assert.equal(count(ctx, 'SELECT COUNT(*) AS n FROM plants WHERE id = ?', other), 1);
+    assert.equal(count(ctx, 'SELECT COUNT(*) AS n FROM reminders WHERE plant_id = ?', other), 1);
+    assert.equal(own.length, 3);
+    for (const p of own) assert.ok(!fs.existsSync(path.join(ctx.mediaDir, p)), 'foto da ficha sai do disco');
+    assert.ok(fs.existsSync(path.join(ctx.mediaDir, fromChat)), 'foto da conversa fica');
+    assert.equal(count(ctx, 'SELECT COUNT(*) AS n FROM wa_messages WHERE contact_id = ?', contact), 1);
+    assert.equal((await json(ctx, 'DELETE', `/api/plants/${plantId}`, undefined, staff)).status, 404);
   });
 });
