@@ -331,6 +331,15 @@
 .tox-opcoes .opcao input:checked + span {
   background: var(--grafite);
 }
+/* o selo dentro da opção é só texto: fundo, borda e cor vêm da opção */
+.tox-opcoes .opcao .tox {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+}
 fieldset.campo {
   border: 0;
   margin: 0;
