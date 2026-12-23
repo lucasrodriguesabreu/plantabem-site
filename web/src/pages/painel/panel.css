@@ -308,6 +308,16 @@
 .nota {
   font-style: italic;
 }
+.remover-planta {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: var(--branco);
+  box-shadow: inset 0 0 0 2px var(--anil);
+}
+.remover-planta .inline-form {
+  align-items: center;
+}
 .tox-opcoes {
   display: flex;
   flex-wrap: wrap;

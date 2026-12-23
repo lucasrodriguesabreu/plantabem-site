@@ -823,8 +823,64 @@ function PlantEditor({ plant, onChange }: { plant: Plant; onChange: () => void }
         <PlantHistory records={plant.records} />
         {msg && <p className="aviso">{msg}</p>}
         <p className="apoio">Estado atual: {TOX_LABEL[plant.toxicity]}</p>
+        <RemovePlant
+          nickname={plant.nickname}
+          onRemove={async () => {
+            await api(`/plants/${plant.id}`, { method: 'DELETE' });
+            onChange();
+          }}
+        />
       </div>
     </article>
+  );
+}
+
+/** Remove só uma planta da ficha. Pede confirmação porque não dá para desfazer. */
+function RemovePlant({ nickname, onRemove }: { nickname: string; onRemove: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!open)
+    return (
+      <div>
+        <button type="button" className="link-btn" aria-label={`Remover planta ${nickname}`} onClick={() => setOpen(true)}>
+          Remover planta
+        </button>
+      </div>
+    );
+
+  async function confirm() {
+    setError('');
+    setBusy(true);
+    try {
+      await onRemove();
+    } catch (e) {
+      setError((e as ApiError).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="remover-planta" role="group" aria-label={`Remover ${nickname}`}>
+      <p>
+        <strong>Remover {nickname}?</strong> Saem da ficha a planta, os lembretes, o histórico, os diagnósticos e as fotos. A conversa do
+        WhatsApp e as outras plantas ficam. Não dá para desfazer.
+      </p>
+      <div className="inline-form">
+        <button type="button" className="btn pequeno perigo" onClick={confirm} disabled={busy}>
+          {busy ? 'Removendo…' : `Remover ${nickname}`}
+        </button>
+        <button type="button" className="link-btn" onClick={() => setOpen(false)} disabled={busy} autoFocus>
+          Voltar
+        </button>
+      </div>
+      {error && (
+        <p className="aviso" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 

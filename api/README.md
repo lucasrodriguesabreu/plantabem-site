@@ -485,7 +485,7 @@ mesmo domínio). Em desenvolvimento, `localhost:5173` → `localhost:8787` funci
 | DELETE | `/api/customers/:id` | **Exclusão LGPD**: apaga cliente, pets, plantas, ficha (registros e fotos), lembretes, interações, conversas do WhatsApp e os arquivos de foto em disco. O custo da IA (`ai_runs`) fica, sem vínculo com a pessoa |
 | POST | `/api/customers/:id/plants` | Adiciona planta (409 se já atingiu o limite do plano do cliente). Aceita também `species` e `toxicity` |
 | PATCH | `/api/plants/:id` | Edição parcial: `nickname`, `species`, `light`, `potType`, `environment`, `toxicity` (`toxica` \| `segura` \| `incerta`), `notes` |
-| DELETE | `/api/plants/:id` | Remove planta (e os lembretes dela) |
+| DELETE | `/api/plants/:id` | Remove planta, com os lembretes, o histórico, os diagnósticos e as fotos dela. As fotos que vieram pelo WhatsApp continuam na conversa |
 | POST | `/api/customers/:id/interactions` | `{ minutes, question, answerSummary?, topic?, date? }`. O membro da equipe vem da sessão |
 | DELETE | `/api/interactions/:id` | Remove interação |
 | POST | `/api/reminders` | `{ plantId, type: rega \| adubacao \| revisao, nextDate, frequencyDays? }` |
